@@ -3,6 +3,7 @@ import os
 import re
 import unicodedata
 from datetime import date
+from html import escape
 from io import StringIO
 
 import numpy as np
@@ -19,7 +20,38 @@ LIGI = {
     'Serie A': ('I1', 2019, 28),
     'Ligue 1': ('F1', 2015, 21),
 }
-COLS = ['Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG', 'HST', 'AST', 'HC', 'AC', 'HY', 'AY', 'HR', 'AR']
+COLS = ['Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG', 'HST', 'AST', 'HC', 'AC', 'HY', 'AY', 'HR', 'AR', 'HS', 'AS', 'HF', 'AF']
+LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1'}
+
+CSS = """
+<style>
+:root { --card-bg: #14161c; --card-border: #252d40; --card-text: #e8e8e8; --card-muted: #9ca3af; }
+@media (prefers-color-scheme: light) {
+ :root { --card-bg: #fff; --card-border: #dce1ea; --card-text: #111318; --card-muted: #5a6070; }
+}
+body[data-theme='light'] { --card-bg: #fff; --card-border: #dce1ea; --card-text: #111318; --card-muted: #5a6070; }
+body[data-theme='dark'] { --card-bg: #14161c; --card-border: #252d40; --card-text: #e8e8e8; --card-muted: #9ca3af; }
+h1,h2,h3 { letter-spacing: -.025em; }
+.hero { border:1px solid var(--card-border);border-left:4px solid #4caf50;border-radius:12px;padding:18px 22px;background:var(--card-bg);color:var(--card-text);display:flex;align-items:center;gap:14px; }
+.hero img { width:48px;height:48px;object-fit:contain; }
+.hero strong { font-size:1.55rem; }
+.hero small { display:block;color:var(--card-muted); }
+.match-card { background:var(--card-bg);color:var(--card-text);border:1px solid var(--card-border);border-radius:10px;padding:12px; }
+.match-line { display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center; }
+.club { display:flex;align-items:center;gap:7px;min-width:0;font-size:.92em;font-weight:700; }
+.club:last-child { justify-content:flex-end;text-align:right; }
+.club img { width:30px;height:30px;object-fit:contain;flex-shrink:0; }
+.score { text-align:center;font-size:1.2em;font-weight:800;white-space:nowrap; }
+.match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
+.form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
+.form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
+.section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
+.date-bar { background:var(--card-bg);border-radius:6px;padding:5px 10px;color:var(--card-muted);font-weight:600;font-size:.82em;margin:12px 0 4px; }
+[data-testid='stMetric'] { border:1px solid var(--card-border);border-radius:10px;padding:12px; }
+[data-testid='stExpander'] details { border-color:var(--card-border);border-radius:8px; }
+[data-testid='stTabs'] button[aria-selected='true'] { color:#4caf50!important; }
+</style>
+"""
 
 
 def season_year(today=None):
@@ -90,6 +122,14 @@ ALIASES = {
     'St Etienne': ['Saint-Étienne'], 'Angers': ['Angers SCO'], 'Paris FC': ['Paris Football Club'],
     'Le Havre': ['Havre AC'], 'Troyes': ['ESTAC Troyes'], 'Red Star': ['Red Star FC'],
     'Dunkerque': ['USL Dunkerque'], 'Le Mans': ['Le Mans FC'],
+    'Sunderland': ['Sunderland AFC'], 'Swansea': ['Swansea City'], 'Cardiff': ['Cardiff City'],
+    'Almeria': ['UD Almería'], 'Las Palmas': ['UD Las Palmas'],
+    'Burgos': ['Burgos CF'], 'Mirandes': ['CD Mirandés'], 'Albacete': ['Albacete Balompié'],
+    'Karlsruhe': ['Karlsruher SC'], 'Magdeburg': ['1. FC Magdeburg'], 'Kaiserslautern': ['1. FC Kaiserslautern'],
+    'Braunschweig': ['Eintracht Braunschweig'], 'Preussen Munster': ['SC Preußen Münster'],
+    'Monza': ['AC Monza'], 'Cremonese': ['US Cremonese'], 'Modena': ['Modena FC 2018'],
+    'Sampdoria': ['UC Sampdoria'], 'Sudtirol': ['FC Südtirol'], 'Virtus Entella': ['Virtus Entella'],
+    'Lorient': ['FC Lorient'], 'Metz': ['FC Metz'], 'Grenoble': ['Grenoble Foot 38'],
 }
 
 
@@ -138,7 +178,9 @@ def load_fixtures(competition, year, api_key):
                                 params={'season': year}, headers={'X-Auth-Token': api_key}, timeout=15)
         response.raise_for_status()
         matches = response.json().get('matches', [])
-        return [m for m in matches if m.get('season', {}).get('startDate', '').startswith(str(year))], ''
+        filtered = [m for m in matches if str(m.get('season', {}).get('startDate', '')).startswith(str(year))
+                    and f'{year}-07-01' <= m.get('utcDate', '')[:10] < f'{year+1}-07-01']
+        return filtered, '' if filtered else 'API nie zwróciło terminarza bieżącego sezonu.'
     except (requests.RequestException, ValueError) as exc:
         return [], f'Nie udało się pobrać terminarza: {type(exc).__name__}'
 
@@ -155,6 +197,8 @@ def merge_fixtures(current, matches, overrides=None):
                 continue
             variants = [team.get('name'), team.get('shortName'), team.get('tla')]
             mapped = overrides.get(tid) or match_name(variants[:2], roster)
+            if mapped in names.values():
+                mapped = None
             if not mapped:
                 label = variants[0] or variants[1] or str(tid)
                 if roster:
@@ -167,6 +211,7 @@ def merge_fixtures(current, matches, overrides=None):
         score = m.get('score', {}).get('fullTime', {})
         hg, ag = score.get('home'), score.get('away')
         rows.append({'Kolejka': m.get('matchday'), 'Data': d, 'Gospodarz': h, 'Gość': a,
+                     'HomeID': team_id(m['homeTeam']), 'AwayID': team_id(m['awayTeam']),
                      'Status': m.get('status'), 'Wynik': f'{hg}:{ag}' if hg is not None and ag is not None else '—'})
         if m.get('status') == 'FINISHED' and hg is not None and ag is not None and not any(team_id(m[field]) in {tid for tid, _ in missing} for field in ('homeTeam', 'awayTeam')):
             results.append({'Date': d.normalize(), 'HomeTeam': h, 'AwayTeam': a, 'FTHG': hg, 'FTAG': ag})
@@ -215,12 +260,14 @@ def weighted_mean(games, column, tau, fallback=np.nan):
 
 def team_summary(df, team, tau):
     rows = []
-    for venue, col, gf, ga, sot, corners, cards in [('Dom', 'HomeTeam', 'FTHG', 'FTAG', 'HST', 'HC', 'HY'),
-                                                    ('Wyjazd', 'AwayTeam', 'FTAG', 'FTHG', 'AST', 'AC', 'AY')]:
+    for venue, col, gf, ga, sot, corners, cards, red, shots, fouls in [('Dom', 'HomeTeam', 'FTHG', 'FTAG', 'HST', 'HC', 'HY', 'HR', 'HS', 'HF'),
+                                                    ('Wyjazd', 'AwayTeam', 'FTAG', 'FTHG', 'AST', 'AC', 'AY', 'AR', 'AS', 'AF')]:
         games = df[df[col] == team].sort_values('Date').tail(10)
         rows.append({'Miejsce': venue, 'Mecze': len(games), 'Gole zdobyte': weighted_mean(games, gf, tau),
                      'Gole stracone': weighted_mean(games, ga, tau), 'Strzały celne': weighted_mean(games, sot, tau),
-                     'Rzuty rożne': weighted_mean(games, corners, tau), 'Żółte kartki': weighted_mean(games, cards, tau)})
+                     'Rzuty rożne': weighted_mean(games, corners, tau), 'Żółte kartki': weighted_mean(games, cards, tau),
+                     'Czerwone kartki': weighted_mean(games, red, tau), 'Strzały': weighted_mean(games, shots, tau),
+                     'Faule': weighted_mean(games, fouls, tau)})
     return pd.DataFrame(rows).round(2)
 
 
@@ -238,9 +285,118 @@ def goal_distribution(df, team, tau):
                          'Model Poissona': [100 * poisson.pmf(i, rate) for i in range(n)] + [100 * poisson.sf(n-1, rate)]}).set_index('Gole')
 
 
+def crest(team_id_value):
+    if str(team_id_value).isdigit():
+        return f'<img src="https://crests.football-data.org/{team_id_value}.png" alt="">'
+    return ''
+
+
+def form_badges(value):
+    colors = {'W': '#2e7d32', 'D': '#b7791f', 'L': '#c62828'}
+    return ''.join(f'<span class="form-badge" style="background:{colors[x]}">{x}</span>' for x in value)
+
+
+def recent_table(df, team, n=5):
+    games = team_matches(df, team).head(n).copy()
+    home = games.HomeTeam == team
+    gf, ga = np.where(home, games.FTHG, games.FTAG), np.where(home, games.FTAG, games.FTHG)
+    return pd.DataFrame({'Data': games.Date.dt.strftime('%d.%m.%Y'), 'Rywal': np.where(home, games.AwayTeam, games.HomeTeam),
+                         'Miejsce': np.where(home, 'Dom', 'Wyjazd'), 'Wynik': [f'{int(a)}:{int(b)}' for a,b in zip(gf,ga)],
+                         'Rezultat': np.where(gf > ga, 'W', np.where(gf < ga, 'L', 'D'))})
+
+
+def meetings(df, h, a):
+    return df[((df.HomeTeam == h) & (df.AwayTeam == a)) | ((df.HomeTeam == a) & (df.AwayTeam == h))].sort_values('Date', ascending=False)
+
+
+def context(df, team):
+    games = team_matches(df, team)
+    if games.empty:
+        return 'Brak zakończonych spotkań.'
+    home = games.HomeTeam == team
+    gf, ga = np.where(home, games.FTHG, games.FTAG), np.where(home, games.FTAG, games.FTHG)
+    return (f'Mecze: {len(games)} · zwycięstwa: {sum(gf > ga)} · remisy: {sum(gf == ga)} · '
+            f'porażki: {sum(gf < ga)} · bramki: {int(sum(gf))}:{int(sum(ga))} · '
+            f'czyste konta: {sum(ga == 0)} · ostatni mecz: {games.Date.max():%d.%m.%Y}.')
+
+
+def render_match(row, current, history, standings, tau):
+    h, a = row.Gospodarz, row.Gość
+    # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
+    before = current[current.Date < row.Data.normalize()]
+    h_html, a_html = escape(h), escape(a)
+    status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
+              'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie'}.get(row.Status, row.Status or '—')
+    st.markdown(f'<div class="match-card"><div class="match-line">'
+                f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
+                f'<div class="score">{escape(row.Wynik)}</div>'
+                f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
+                f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
+                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                unsafe_allow_html=True)
+    with st.expander('▾ Szczegóły spotkania'):
+        analysis, ctx, h2h, statistics = st.tabs(['📊 Analiza', '🔍 Kontekst', '⚔️ H2H', '📈 Statystyki'])
+        with analysis:
+            actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
+            if row.Status == 'FINISHED' and not actual.empty:
+                m = actual.iloc[-1]
+                details = [('Gole','FTHG','FTAG'), ('Strzały','HS','AS'), ('Celne strzały','HST','AST'),
+                           ('Rożne','HC','AC'), ('Żółte kartki','HY','AY'), ('Czerwone kartki','HR','AR'), ('Faule','HF','AF')]
+                st.dataframe(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]), hide_index=True)
+            else:
+                st.caption('Statystyki tego spotkania pojawią się po zakończeniu meczu.')
+            for col, club in zip(st.columns(2), [h,a]):
+                with col:
+                    st.markdown(f'**{escape(club)}**')
+                    st.dataframe(recent_table(before, club), hide_index=True, use_container_width=True)
+        with ctx:
+            for col, club in zip(st.columns(2), [h,a]):
+                with col:
+                    st.markdown(f'**{escape(club)}**')
+                    st.write(context(before, club))
+            st.caption('Tabela z bieżącego sezonu, stan przed spotkaniem.')
+            snapshot = table(before, standings.Drużyna.tolist())
+            snapshot.insert(0, 'Poz.', range(1,len(snapshot)+1))
+            st.dataframe(snapshot[snapshot.Drużyna.isin([h,a])], hide_index=True)
+        with h2h:
+            past = meetings(history[history.Date < row.Data.normalize()], h, a).head(5)
+            if past.empty:
+                st.caption('Brak wcześniejszych spotkań w dostępnych danych ligowych.')
+            else:
+                st.dataframe(past[COLS[:5]], hide_index=True, use_container_width=True)
+        with statistics:
+            st.caption('Średnie ważone z maksymalnie 10 zakończonych meczów domowych / wyjazdowych, przed spotkaniem.')
+            for club, col in zip([h,a], st.columns(2)):
+                with col:
+                    st.markdown(f'**{escape(club)}**')
+                    st.dataframe(team_summary(before, club, tau), hide_index=True)
+                    distribution = goal_distribution(before, club, tau)
+                    if not distribution.empty:
+                        st.caption('Historyczny rozkład zdobytych bramek i model opisowy Poissona (%)')
+                        st.bar_chart(distribution)
+
+
+def render_round(schedule, current, history, standings, tau):
+    if schedule.empty:
+        st.info('Brak terminarza z API. Podaj klucz w panelu bocznym.')
+        return
+    rounds = sorted(schedule.Kolejka.dropna().unique())
+    if not rounds:
+        st.caption('Brak kolejek.')
+        return
+    future = schedule[schedule.Status.isin(['SCHEDULED', 'TIMED', 'IN_PLAY'])].sort_values('Data')
+    default = future.iloc[0].Kolejka if not future.empty else rounds[-1]
+    selected = st.selectbox('Kolejka', rounds, index=rounds.index(default) if default in rounds else 0)
+    games = schedule[schedule.Kolejka == selected].sort_values('Data')
+    for day, group in games.groupby(games.Data.dt.date, sort=True):
+        st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
+        for row in group.itertuples(index=False):
+            render_match(row, current, history, standings, tau)
+
+
 def main():
     st.set_page_config(page_title='Football Analytics', page_icon='⚽', layout='wide')
-    st.title('⚽ Football Analytics')
+    st.markdown(CSS, unsafe_allow_html=True)
     year = season_year()
     league = st.sidebar.selectbox('Liga', list(LIGI))
     code, competition, tau = LIGI[league]
@@ -266,7 +422,8 @@ def main():
     else:
         overrides = {}
     current, schedule, roster, missing = merge_fixtures(current, matches, overrides)
-    st.caption(f'{league} · sezon {season_label(year)} · {len(current)} zakończonych meczów')
+    st.markdown(f'<div class="hero"><img src="https://crests.football-data.org/{LEAGUE_ICONS[code]}.png" alt="">'
+                f'<div><strong>Football Analytics · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
     if notice:
@@ -277,16 +434,20 @@ def main():
         st.warning('Brak wyników bieżącego sezonu. Spróbuj odświeżyć dane później.')
         return
     st.caption(f'Ostatni wynik w bazie: {current.Date.max():%d.%m.%Y}')
-    overview, teams, h2h = st.tabs(['Tabela i terminarz', 'Statystyki drużyn', 'H2H'])
+    standings = table(current, roster)
+    h2h_count = st.sidebar.selectbox('Historia H2H (sezony)', [1,2,3,4], index=3)
+    history = [current]
+    for old_year in range(year-1, year-h2h_count, -1):
+        old, err = load_results(code, old_year)
+        if err:
+            st.sidebar.warning(f'Brak danych H2H: {season_label(old_year)}')
+        history.append(old)
+    all_games = pd.concat(history, ignore_index=True)
+    matches_tab, overview, teams, h2h = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H'])
+    with matches_tab:
+        render_round(schedule, current, all_games, standings, tau)
     with overview:
-        st.dataframe(table(current, roster), hide_index=True, use_container_width=True)
-        if not schedule.empty:
-            rounds = sorted(schedule.Kolejka.dropna().unique())
-            if rounds:
-                future = schedule[schedule.Status.isin(['SCHEDULED', 'TIMED'])].sort_values('Data')
-                default = future.iloc[0].Kolejka if not future.empty else rounds[-1]
-                selected = st.selectbox('Kolejka', rounds, index=rounds.index(default) if default in rounds else 0)
-                st.dataframe(schedule[schedule.Kolejka == selected].sort_values('Data'), hide_index=True, use_container_width=True)
+        st.dataframe(standings, hide_index=True, use_container_width=True)
     with teams:
         team = st.selectbox('Drużyna', roster)
         st.write('Forma (od najstarszego):', form(current, team) or 'Brak danych')
@@ -305,19 +466,7 @@ def main():
         others = [t for t in roster if t != a]
         if others:
             b = right.selectbox('Drugi klub', others, key='h2h_b')
-            count = st.selectbox('Liczba sezonów', [1, 2, 3, 4], index=0)
-            history = [current]
-            unavailable = []
-            for old_year in range(year-1, year-count, -1):
-                old, err = load_results(code, old_year)
-                if err:
-                    unavailable.append(season_label(old_year))
-                history.append(old)
-            if unavailable:
-                st.warning('Brak danych dla: ' + ', '.join(unavailable))
-            all_games = pd.concat(history, ignore_index=True)
-            meetings = all_games[((all_games.HomeTeam == a) & (all_games.AwayTeam == b)) | ((all_games.HomeTeam == b) & (all_games.AwayTeam == a))]
-            st.dataframe(meetings.sort_values('Date', ascending=False)[COLS[:9]], hide_index=True, use_container_width=True)
+            st.dataframe(meetings(all_games, a, b)[COLS[:9]], hide_index=True, use_container_width=True)
 
 
 if __name__ == '__main__':
