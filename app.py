@@ -47,6 +47,31 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
 .date-bar { background:var(--card-bg);border-radius:6px;padding:5px 10px;color:var(--card-muted);font-weight:600;font-size:.82em;margin:12px 0 4px; }
+.hero { background:linear-gradient(115deg,#10352d,#172635);color:#f3faf6;border:1px solid #235746;padding:24px; }
+.hero small { color:#b5d5c6; }
+.match-card { padding:18px;border:1px solid var(--card-border);border-top:2px solid #36b986; }
+.club img { width:42px;height:42px; }
+.score { font-size:1.55em; }
+.compare { background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;padding:12px 16px;margin:6px 0; }
+.compare-line { display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center;gap:12px;font-size:.86em;color:var(--card-text); }
+.compare-name { color:var(--card-muted);font-size:.77em;font-weight:600; }
+.compare-bar { height:6px;background:#8192a22a;border-radius:20px;display:flex;overflow:hidden;margin:5px 0 12px;gap:4px; }
+.stats-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin:8px 0 16px; }
+.stats-tile { padding:12px;background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;color:var(--card-text); }
+.stats-tile small { display:block;color:var(--card-muted);font-size:.73em; }
+.stats-tile strong { font-size:1.45em; }
+.table-wrap { background:var(--card-bg);border:1px solid var(--card-border);border-radius:13px;overflow-x:auto; }
+.league-table { width:100%;border-collapse:collapse;white-space:nowrap;color:var(--card-text);font-size:.83em; }
+.league-table th { color:var(--card-muted);font-size:.76em;text-align:center;padding:11px 8px; }
+.league-table td { border-top:1px solid var(--card-border);padding:10px 8px;text-align:center; }
+.league-table td:nth-child(2),.league-table th:nth-child(2) { text-align:left; }
+.league-table td img { width:24px;height:24px;object-fit:contain;vertical-align:middle;margin-right:8px; }
+.league-table .points { font-weight:800;color:#35ae80; }
+.league-table tr:hover { background:#35ae8010; }
+.mini-match { display:grid;grid-template-columns:80px 1fr 1fr 50px 28px;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--card-border);font-size:.8em;color:var(--card-text); }
+.mini-match small { color:var(--card-muted); }
+[data-testid='stTabs'] button { font-weight:650; }
+@media(max-width:600px) { .club img { width:27px;height:27px; } .club {font-size:.8em;} .match-card{padding:10px;} .hero{padding:12px;} .hero strong{font-size:1.05rem;} .mini-match{grid-template-columns:67px 1fr 50px 38px 24px;gap:4px;} }
 [data-testid='stMetric'] { border:1px solid var(--card-border);border-radius:10px;padding:12px; }
 [data-testid='stExpander'] details { border-color:var(--card-border);border-radius:8px; }
 [data-testid='stTabs'] button[aria-selected='true'] { color:#4caf50!important; }
@@ -320,6 +345,128 @@ def context(df, team):
             f'czyste konta: {sum(ga == 0)} · ostatni mecz: {games.Date.max():%d.%m.%Y}.')
 
 
+def crest_index(schedule):
+    if schedule.empty:
+        return {}
+    return {**dict(zip(schedule.Gospodarz, schedule.HomeID)), **dict(zip(schedule.Gość, schedule.AwayID))}
+
+
+def render_standings(standings, ids):
+    headings = ['#','Drużyna','M','W','R','P','GZ','GS','RG','Pkt','Ostatnie 5']
+    rows = []
+    for pos, entry in enumerate(standings.itertuples(index=False, name=None), 1):
+        team, *stats, form_value = entry
+        values = ''.join(f'<td class="{"points" if i == len(stats)-1 else ""}">{v}</td>' for i,v in enumerate(stats))
+        rows.append(f'<tr><td>{pos}</td><td>{crest(ids.get(team))}<b>{escape(team)}</b></td>{values}<td>{form_badges(form_value)}</td></tr>')
+    st.markdown('<div class="table-wrap"><table class="league-table"><thead><tr>' + ''.join(f'<th>{x}</th>' for x in headings) +
+                '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>', unsafe_allow_html=True)
+
+
+def stat_values(df, club):
+    games = team_matches(df, club)
+    home = games.HomeTeam == club
+    result = pd.DataFrame(index=games.index)
+    for label, h, a in [('Gole zdobyte','FTHG','FTAG'),('Gole stracone','FTAG','FTHG'),('Strzały','HS','AS'),
+                        ('Celne strzały','HST','AST'),('Rzuty rożne','HC','AC'),('Żółte kartki','HY','AY'),
+                        ('Czerwone kartki','HR','AR'),('Faule','HF','AF')]:
+        result[label] = np.where(home, games[h], games[a])
+    return result
+
+
+def comparison(df, h, a):
+    left, right = stat_values(df,h), stat_values(df,a)
+    result = []
+    for label in left.columns:
+        x,y = left[label].mean(),right[label].mean()
+        total = x+y
+        if pd.notna(total) and total > 0:
+            p = 100*x/total
+        else:
+            p = None
+        def display(v):
+            return f'{v:.2f}' if pd.notna(v) else '—'
+        bar = (f'<span style="width:{p:.1f}%;background:#38b88a"></span><span style="width:{100-p:.1f}%;background:#5791e8"></span>' if p is not None else '')
+        result.append(f'<div class="compare-line"><b>{display(x)}</b><span class="compare-name">{label}</span><b>{display(y)}</b></div>'
+                      f'<div class="compare-bar">{bar}</div>')
+    st.markdown('<div class="compare">' + ''.join(result) + '</div>', unsafe_allow_html=True)
+
+
+def render_recent(df, team):
+    rows = []
+    for x in recent_table(df,team).itertuples(index=False, name=None):
+        dt,opponent,venue,score,result = x
+        rows.append(f'<div class="mini-match"><small>{dt}</small><b>{escape(opponent)}</b><small>{venue}</small><b>{score}</b>{form_badges(result)}</div>')
+    st.markdown('<div class="compare">' + (''.join(rows) or 'Brak wcześniejszych meczów') + '</div>', unsafe_allow_html=True)
+
+
+def narrative(df, team):
+    values = stat_values(df,team)
+    if values.empty:
+        return ['Brak zakończonych spotkań bieżącego sezonu.']
+    last = values.head(5)
+    gf,ga = values['Gole zdobyte'].mean(),values['Gole stracone'].mean()
+    points = 3*int((last['Gole zdobyte']>last['Gole stracone']).sum()) + int((last['Gole zdobyte']==last['Gole stracone']).sum())
+    text = [f'W ostatnich {len(last)} meczach klub zdobył {points} z {3*len(last)} możliwych punktów.',
+            f'Bilans bramkowy w sezonie: średnio {gf:.2f} gola zdobytego oraz {ga:.2f} straconego na mecz.']
+    for metric in ['Celne strzały','Rzuty rożne','Żółte kartki']:
+        series = values[metric].dropna()
+        if not series.empty:
+            text.append(f'{metric}: średnio {series.mean():.2f} w {len(series)} meczach z dostępnymi danymi.')
+    text.append(f'Próba: {len(values)} rozegranych spotkań. Opis dotyczy historii, nie rozstrzyga wyniku następnego meczu.')
+    return text
+
+
+def observed_distribution(values, metric):
+    values = values[metric].dropna()
+    if values.empty:
+        return pd.DataFrame(), 0, np.nan, np.nan
+    count = len(values)
+    freq = values.value_counts(normalize=True).sort_index()*100
+    freq.index = freq.index.astype(int).astype(str)
+    avg = values.mean()
+    stderr = values.std(ddof=1)/np.sqrt(count) if count > 1 else np.nan
+    return freq.to_frame('Częstość historyczna (%)'), count, avg, stderr
+
+
+def display_distribution(df, club, metric):
+    dist, n, avg, se = observed_distribution(stat_values(df,club), metric)
+    if dist.empty:
+        st.caption('Brak danych dla tej statystyki.')
+        return
+    st.markdown(f'<div class="stats-grid"><div class="stats-tile"><small>Średnia historyczna</small><strong>{avg:.2f}</strong></div>'
+                f'<div class="stats-tile"><small>Liczba meczów</small><strong>{n}</strong></div>'
+                f'<div class="stats-tile"><small>Błąd standardowy średniej</small><strong>{f"{se:.2f}" if pd.notna(se) else "—"}</strong></div></div>',unsafe_allow_html=True)
+    st.bar_chart(dist)
+    st.caption('Częstości w rozegranych meczach. Błąd standardowy opisuje zmienność estymowanej średniej, nie pewność wyniku przyszłego spotkania.')
+
+
+def historical_score_profile(df):
+    """Opisowy model Poissona z korektą Dixon-Colesa dla całej historii ligi."""
+    if df.empty:
+        return None
+    h,a = float(df.FTHG.mean()),float(df.FTAG.mean())
+    n = 7
+    probs = np.outer(poisson.pmf(np.arange(n),h),poisson.pmf(np.arange(n),a))
+    # Znak korekty zgodny z oryginalnym modelem: 0:0 i 1:1 zyskują przy ujemnym rho.
+    obs00 = ((df.FTHG==0)&(df.FTAG==0)).mean()
+    obs11 = ((df.FTHG==1)&(df.FTAG==1)).mean()
+    estimates = []
+    if probs[0,0]>0 and h*a>0:
+        estimates.append((1-obs00/probs[0,0])/(h*a))
+    if probs[1,1]>0:
+        estimates.append(1-obs11/probs[1,1])
+    rho = float(np.clip(np.mean(estimates),-.25,0)) if estimates else 0.
+    for i,j,scale in [(0,0,1-h*a*rho),(0,1,1+h*rho),(1,0,1+a*rho),(1,1,1-rho)]:
+        probs[i,j] *= max(scale,0.)
+    mass = probs.sum()
+    if mass<=0:
+        return None
+    probs /= mass
+    actual = df.groupby(['FTHG','FTAG']).size()/len(df)
+    matrix = pd.DataFrame(probs*100,index=range(n),columns=range(n))
+    return matrix, actual, len(df)
+
+
 def render_match(row, current, history, standings, tau):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
@@ -344,16 +491,20 @@ def render_match(row, current, history, standings, tau):
                            ('Rożne','HC','AC'), ('Żółte kartki','HY','AY'), ('Czerwone kartki','HR','AR'), ('Faule','HF','AF')]
                 st.dataframe(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]), hide_index=True)
             else:
-                st.caption('Statystyki tego spotkania pojawią się po zakończeniu meczu.')
+                st.caption('Statystyki tego spotkania pojawią się po jego zakończeniu. Poniżej porównanie rozegranych meczów obu drużyn.')
+            st.markdown(f'**{escape(h)} · {escape(a)}**')
+            st.caption('Średnie z bieżącego sezonu, przed datą spotkania.')
+            comparison(before,h,a)
             for col, club in zip(st.columns(2), [h,a]):
                 with col:
                     st.markdown(f'**{escape(club)}**')
-                    st.dataframe(recent_table(before, club), hide_index=True, use_container_width=True)
+                    render_recent(before, club)
         with ctx:
             for col, club in zip(st.columns(2), [h,a]):
                 with col:
                     st.markdown(f'**{escape(club)}**')
-                    st.write(context(before, club))
+                    for line in narrative(before, club):
+                        st.write('• ' + line)
             st.caption('Tabela z bieżącego sezonu, stan przed spotkaniem.')
             snapshot = table(before, standings.Drużyna.tolist())
             snapshot.insert(0, 'Poz.', range(1,len(snapshot)+1))
@@ -443,18 +594,21 @@ def main():
             st.sidebar.warning(f'Brak danych H2H: {season_label(old_year)}')
         history.append(old)
     all_games = pd.concat(history, ignore_index=True)
-    matches_tab, overview, teams, h2h = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H'])
+    ids = crest_index(schedule)
+    matches_tab, overview, teams, h2h, model = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H','📉 Model historyczny'])
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau)
     with overview:
-        st.dataframe(standings, hide_index=True, use_container_width=True)
+        render_standings(standings, ids)
     with teams:
         team = st.selectbox('Drużyna', roster)
-        st.write('Forma (od najstarszego):', form(current, team) or 'Brak danych')
+        st.markdown(f'<div class="match-card"><div class="club">{crest(ids.get(team))}{escape(team)}</div><div class="form-row"><span>Forma · ostatnie 5</span><span>{form_badges(form(current,team))}</span></div></div>', unsafe_allow_html=True)
         st.caption('Średnie ważone z maksymalnie 10 meczów domowych / wyjazdowych, tylko bieżący sezon.')
         st.dataframe(team_summary(current, team, tau), hide_index=True, use_container_width=True)
         st.subheader('Ostatnie mecze — bieżący sezon')
-        st.dataframe(team_matches(current, team).head(10)[COLS[:9]], hide_index=True, use_container_width=True)
+        render_recent(current,team)
+        metric = st.selectbox('Historyczny rozkład statystyki', list(stat_values(current,team).columns))
+        display_distribution(current,team,metric)
         distribution = goal_distribution(current, team, tau)
         if not distribution.empty:
             st.subheader('Rozkład goli w rozegranych meczach')
@@ -467,6 +621,21 @@ def main():
         if others:
             b = right.selectbox('Drugi klub', others, key='h2h_b')
             st.dataframe(meetings(all_games, a, b)[COLS[:9]], hide_index=True, use_container_width=True)
+    with model:
+        st.subheader('Historyczne wyniki całej ligi')
+        st.caption('Dopasowanie Poissona z korektą Dixon-Colesa do zakończonych spotkań bieżącego sezonu. Nie prognozuje konkretnego meczu.')
+        result = historical_score_profile(current)
+        if result:
+            matrix, actual, count = result
+            st.write(f'Próba: {count} meczów. Macierz modelowa (%), wiersze: gole gospodarzy, kolumny: gole gości. Zakres 0–6, normalizacja w obrębie zakresu.')
+            ceiling = matrix.to_numpy().max()
+            rows = []
+            for idx, row in matrix.iterrows():
+                cells = ''.join(f'<td style="background:rgba(53,174,128,{min(.7,v/ceiling*.7):.2f})">{v:.1f}%</td>' for v in row)
+                rows.append(f'<tr><th>{idx}</th>{cells}</tr>')
+            st.markdown('<div class="table-wrap"><table class="league-table"><thead><tr><th></th>' + ''.join(f'<th>{i}</th>' for i in matrix.columns) + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>', unsafe_allow_html=True)
+            common = actual.sort_values(ascending=False).head(10)
+            st.bar_chart(pd.DataFrame({'Częstość rzeczywista (%)':common.values*100},index=[f'{int(h)}:{int(a)}' for h,a in common.index]))
 
 
 if __name__ == '__main__':
