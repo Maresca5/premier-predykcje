@@ -70,6 +70,13 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .league-table tr:hover { background:#35ae8010; }
 .mini-match { display:grid;grid-template-columns:80px 1fr 1fr 50px 28px;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--card-border);font-size:.8em;color:var(--card-text); }
 .mini-match small { color:var(--card-muted); }
+.model-panel { background:var(--card-bg);border:1px solid var(--card-border);border-radius:14px;padding:16px;margin:6px 0 12px;color:var(--card-text); }
+.model-panel h4 { margin:0 0 8px;font-size:.95em; }
+.model-panel .model-number { font-size:2.1em;font-weight:800;letter-spacing:-.03em;color:#35ae80; }
+.model-panel .model-label { font-size:.75em;color:var(--card-muted); }
+.model-panel .model-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+.model-panel .model-cell { border:1px solid var(--card-border);border-radius:10px;padding:12px;text-align:center; }
+.distribution-summary { font-size:.8em;color:var(--card-muted);padding:4px 0; }
 [data-testid='stTabs'] button { font-weight:650; }
 @media(max-width:600px) { .club img { width:27px;height:27px; } .club {font-size:.8em;} .match-card{padding:10px;} .hero{padding:12px;} .hero strong{font-size:1.05rem;} .mini-match{grid-template-columns:67px 1fr 50px 38px 24px;gap:4px;} }
 [data-testid='stMetric'] { border:1px solid var(--card-border);border-radius:10px;padding:12px; }
@@ -467,6 +474,62 @@ def historical_score_profile(df):
     return matrix, actual, len(df)
 
 
+def historical_count_chart(df, h, a, metric):
+    """Liczebności zaobserwowanych wartości, bez progów i prognoz."""
+    data = {}
+    counts = {}
+    for club in (h, a):
+        series = stat_values(df, club)[metric].dropna()
+        if not series.empty:
+            data[club] = series.astype(int).value_counts().sort_index()
+            counts[club] = (len(series), float(series.mean()), float(series.std(ddof=1)) if len(series)>1 else np.nan)
+    if not data:
+        return pd.DataFrame(), counts
+    chart = pd.DataFrame(data).fillna(0).sort_index().astype(int)
+    chart.index.name = 'Liczba zdarzeń w meczu'
+    return chart, counts
+
+
+def render_history_charts(df, h, a):
+    st.caption('Rozkłady z rzeczywiście rozegranych spotkań bieżącego sezonu. Wysokość słupka oznacza liczbę meczów, nie prognozę.')
+    metrics = [('⚽ Gole', 'Gole zdobyte'), ('🚩 Rożne','Rzuty rożne'), ('🟨 Kartki','Żółte kartki'), ('🎯 Celne strzały','Celne strzały')]
+    for tab, (_, metric) in zip(st.tabs([x[0] for x in metrics]), metrics):
+        with tab:
+            chart, counts = historical_count_chart(df,h,a,metric)
+            if chart.empty:
+                st.info('Brak rozegranych meczów z kompletnymi danymi dla tej statystyki.')
+                continue
+            blocks = []
+            for club, (n,avg,sd) in counts.items():
+                variability = f'{sd:.2f}' if pd.notna(sd) else '—'
+                blocks.append(f'<div class="stats-tile"><small>{escape(club)} · {n} meczów</small><strong>{avg:.2f}</strong><small>Średnia · odchylenie: {variability}</small></div>')
+            st.markdown('<div class="stats-grid">'+''.join(blocks)+'</div>',unsafe_allow_html=True)
+            st.bar_chart(chart)
+
+
+def render_score_review(df, row):
+    """Analiza po meczu: odniesienie wyniku do opisowego modelu ligi."""
+    if row.Status != 'FINISHED':
+        st.info('Porównanie z modelem historycznym będzie dostępne po zakończeniu spotkania.')
+        return
+    if len(df) < 10:
+        st.caption('Za mało wcześniejszych wyników ligowych do porównania (minimum 10).')
+        return
+    profile = historical_score_profile(df)
+    if profile is None:
+        st.caption('Brak danych do modelu.')
+        return
+    matrix, _, n = profile
+    i,j = np.unravel_index(matrix.to_numpy().argmax(),matrix.shape)
+    st.markdown(f'<div class="model-panel"><h4>Poisson + Dixon-Coles · analiza po spotkaniu</h4>'
+                f'<div class="model-row"><div class="model-cell"><div class="model-label">Najczęstszy wynik w modelu ligi</div><div class="model-number">{i}:{j}</div></div>'
+                f'<div class="model-cell"><div class="model-label">Wynik rzeczywisty</div><div class="model-number">{escape(row.Wynik)}</div></div></div></div>',unsafe_allow_html=True)
+    st.caption(f'Model opisuje wcześniejsze {n} zakończonych spotkań całej ligi. Nie stanowi przewidywania wyniku tej pary.')
+    left,right = st.columns(2)
+    left.metric('Średnia goli gospodarzy',f'{df.FTHG.mean():.2f}')
+    right.metric('Średnia goli gości',f'{df.FTAG.mean():.2f}')
+
+
 def render_match(row, current, history, standings, tau):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
@@ -482,7 +545,7 @@ def render_match(row, current, history, standings, tau):
                 f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                 unsafe_allow_html=True)
     with st.expander('▾ Szczegóły spotkania'):
-        analysis, ctx, h2h, statistics = st.tabs(['📊 Analiza', '🔍 Kontekst', '⚔️ H2H', '📈 Statystyki'])
+        analysis, ctx, h2h, statistics, model = st.tabs(['📊 Analiza', '🔍 Kontekst', '⚔️ H2H', '📈 Statystyki', '🧮 Model'])
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
             if row.Status == 'FINISHED' and not actual.empty:
@@ -521,10 +584,10 @@ def render_match(row, current, history, standings, tau):
                 with col:
                     st.markdown(f'**{escape(club)}**')
                     st.dataframe(team_summary(before, club, tau), hide_index=True)
-                    distribution = goal_distribution(before, club, tau)
-                    if not distribution.empty:
-                        st.caption('Historyczny rozkład zdobytych bramek i model opisowy Poissona (%)')
-                        st.bar_chart(distribution)
+            st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
+            render_history_charts(before,h,a)
+        with model:
+            render_score_review(before,row)
 
 
 def render_round(schedule, current, history, standings, tau):
