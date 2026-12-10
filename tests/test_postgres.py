@@ -1,12 +1,13 @@
 """Set ZIPY_TEST_PG_SOCKET to a private socket directory of a disposable local PostgreSQL on port 55439."""
 import os
+from urllib.parse import quote
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from uuid import uuid4
 
 from streamlit.testing.v1 import AppTest
-from forecast_store import postgres_observation
+from forecast_store import ForecastDatabaseError, database_url, postgres_observation
 
 
 class PostgresTests(unittest.TestCase):
@@ -15,9 +16,30 @@ class PostgresTests(unittest.TestCase):
             postgres_observation('invalid-test-password', 'test', '2099-01-01T00:00:00Z')
         self.assertNotIn('invalid-test-password', str(exc.exception))
 
+    def test_strict_copy_snippet(self):
+        uri = 'postgresql://demo:example@localhost/test?sslmode=require'
+        self.assertEqual(database_url(f"psql '{uri}'"), uri)
+        for value in (f"psql -d '{uri}'", f"psql '{uri}' extra", 'postgresql://'):
+            with self.assertRaisesRegex(ForecastDatabaseError, 'format'):
+                database_url(value)
+
+    def test_sanitized_failure_categories(self):
+        import psycopg
+        uri = 'postgresql://demo:example@localhost/test'
+        with patch('psycopg.connect', side_effect=psycopg.OperationalError(uri)) as connect:
+            with self.assertRaisesRegex(ForecastDatabaseError, 'połączenia') as exc:
+                postgres_observation(uri, 'test', '2099-01-01')
+            self.assertNotIn(uri, str(exc.exception))
+            self.assertNotIn('options', connect.call_args.kwargs)
+        with patch('psycopg.connect') as connect:
+            connect.return_value.__enter__.return_value.execute.side_effect = psycopg.Error(uri)
+            with self.assertRaisesRegex(ForecastDatabaseError, 'operacji') as exc:
+                postgres_observation(uri, 'test', '2099-01-01')
+            self.assertNotIn(uri, str(exc.exception))
+
     @unittest.skipUnless(os.getenv('ZIPY_TEST_PG_SOCKET'), 'local PostgreSQL required')
     def test_racing_writes_and_application_readback(self):
-        dsn = f"host={os.environ['ZIPY_TEST_PG_SOCKET']} port=55439 dbname=postgres"
+        dsn = f"postgresql:///postgres?host={quote(os.environ['ZIPY_TEST_PG_SOCKET'], safe='')}&port=55439"
         fixture = str(uuid4())
         future = '2099-01-01T00:00:00Z'
         with ThreadPoolExecutor(max_workers=4) as executor:

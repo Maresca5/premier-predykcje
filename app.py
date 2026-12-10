@@ -1,6 +1,6 @@
 """Football Analytics — samodzielna aplikacja Streamlit do analizy sportowej."""
 import sqlite3
-from forecast_store import observation, postgres_observation
+from forecast_store import ForecastDatabaseError, observation, postgres_observation
 import os
 import re
 import unicodedata
@@ -1081,6 +1081,9 @@ def render_observation(row, forecasts, current, code):
             record = postgres_observation(dsn, fixture, kickoff, payload)
         else:
             record = observation(path, fixture, kickoff, payload)
+    except ForecastDatabaseError as exc:
+        st.caption(str(exc))
+        return
     except (OSError, sqlite3.Error, ValueError):
         st.caption('Magazyn prognoz jest niedostępny.')
         return

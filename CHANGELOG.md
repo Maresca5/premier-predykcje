@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-10
+- Zmieniono konfigurację transakcji PostgreSQL pod kątem połączeń pooled Neon i rozróżniono błędy magazynu.
 - Dodano opcjonalny trwały zapis prognoz w PostgreSQL dla Streamlit Community Cloud.
 
 - Opcjonalny zapis pierwszej prognozy na trwałym woluminie SQLite umożliwia porównanie z wynikiem po meczu. Karta odróżnia wynik orientacyjny, szczegóły pokazują próbę, a porównanie kursów pomija EV.

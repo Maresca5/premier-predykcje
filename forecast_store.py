@@ -1,6 +1,7 @@
 """First pre-match observation on an explicitly provisioned persistent SQLite volume."""
 from contextlib import closing
 import json
+import re
 import sqlite3
 
 MODEL_VERSION = "zipybets-b6a1fbf"
@@ -23,14 +24,43 @@ def observation(path, fixture, kickoff, payload=None):
         return record[0], record[1], json.loads(record[2])
 
 
+class ForecastDatabaseError(OSError):
+    """Contains only a fixed user-facing diagnostic."""
+
+
+def database_url(value):
+    from psycopg import ProgrammingError
+    from psycopg.conninfo import conninfo_to_dict
+
+    value = value.strip()
+    snippet = re.fullmatch(r"""psql +(['"])(postgres(?:ql)?://[^'"]+)\1""", value)
+    if snippet:
+        value = snippet[2]
+    if re.fullmatch(r"""postgres(?:ql)?://[^\s'"\x00-\x1f]+""", value):
+        try:
+            if conninfo_to_dict(value).get('host'):
+                return value
+        except (ProgrammingError, ValueError):
+            pass
+    raise ForecastDatabaseError('Magazyn prognoz: niepoprawny format adresu PostgreSQL.')
+
+
 def postgres_observation(dsn, fixture, kickoff, payload=None):
     """Use the database clock and preserve the first committed observation."""
     import psycopg
     from psycopg.types.json import Jsonb
 
+    url = database_url(dsn)
     try:
-        with psycopg.connect(dsn, connect_timeout=3,
-                             options='-c statement_timeout=3000 -c lock_timeout=1500 -c timezone=UTC') as db:
+        connection = psycopg.connect(url, connect_timeout=8, prepare_threshold=None)
+    except (psycopg.Error, ValueError):
+        raise ForecastDatabaseError('Magazyn prognoz: błąd połączenia z PostgreSQL.') from None
+
+    try:
+        with connection as db:
+            db.execute("SET LOCAL statement_timeout = '3s'")
+            db.execute("SET LOCAL lock_timeout = '1500ms'")
+            db.execute("SET LOCAL TIME ZONE 'UTC'")
             if not db.execute("SELECT to_regclass('public.match_forecast_v1')").fetchone()[0]:
                 # Serialize first-time schema creation across Streamlit sessions.
                 db.execute("SELECT pg_advisory_xact_lock(171490351)")
@@ -48,4 +78,4 @@ def postgres_observation(dsn, fixture, kickoff, payload=None):
         if record:
             return record[0].isoformat(), record[1], record[2]
     except (psycopg.Error, ValueError):
-        raise OSError('Magazyn prognoz jest niedostępny.') from None
+        raise ForecastDatabaseError('Magazyn prognoz: błąd operacji PostgreSQL.') from None
