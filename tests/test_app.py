@@ -118,6 +118,37 @@ class AppTests(unittest.TestCase):
                                         current.Date.max() + pd.Timedelta(days=1), 30)
         self.assertTrue(all(value is None for value in forecasts.values()))
 
+    def test_provider_aliases_restore_forecasts_in_new_leagues(self):
+        for home, away, full_home, full_away in (
+            ('QPR', 'Preston', 'Queens Park Rangers FC', 'Preston North End FC'),
+            ('Nijmegen', 'For Sittard', 'NEC Nijmegen', 'Fortuna Sittard'),
+            ('Sp Lisbon', 'Guimaraes', 'Sporting Clube de Portugal', 'Vitória SC'),
+        ):
+            current = sample_games().replace({'Alpha': home, 'Beta': away})
+            date = current.Date.max() + pd.Timedelta(days=1)
+            match = fixture(kickoff=date.isoformat() + 'Z')
+            match['homeTeam']['name'], match['awayTeam']['name'] = full_home, full_away
+            _, schedule, _, missing = app.merge_fixtures(current, [match])
+            self.assertFalse(missing)
+            row = schedule.iloc[0]
+            self.assertEqual((row.Gospodarz, row.Gość), (home, away))
+            self.assertTrue(all(v is not None for v in
+                                app.match_forecasts(current, row.Gospodarz, row.Gość, date, 30).values()))
+
+    def test_unknown_names_require_three_independent_result_dates(self):
+        current = sample_games()
+        fixtures = []
+        for i, row in enumerate(current.iloc[::2].head(3).itertuples()):
+            match = fixture('FINISHED', row.Date.isoformat() + 'Z')
+            match.update(id=i, score={'fullTime': {'home': row.FTHG, 'away': row.FTAG}})
+            match['homeTeam']['name'] = 'Unknown home'
+            match['awayTeam']['name'] = 'Unknown away'
+            fixtures.append(match)
+        self.assertEqual(len(app.merge_fixtures(current, fixtures[:2])[3]), 2)
+        _, schedule, _, missing = app.merge_fixtures(current, fixtures)
+        self.assertFalse(missing)
+        self.assertEqual(set(schedule.Gospodarz), {'Alpha'})
+
     def test_partial_csv_and_api_only_result(self):
         bare = pd.DataFrame([{'Date': '10/09/2026', 'HomeTeam': 'Alpha', 'AwayTeam': 'Beta',
                               'FTHG': 0, 'FTAG': 2}])

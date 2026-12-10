@@ -179,6 +179,22 @@ ALIASES = {
     'Braunschweig': ['Eintracht Braunschweig'], 'Preussen Munster': ['SC Preußen Münster'],
     'Monza': ['AC Monza'], 'Cremonese': ['US Cremonese'], 'Modena': ['Modena FC 2018'],
     'Sampdoria': ['UC Sampdoria'], 'Sudtirol': ['FC Südtirol'], 'Virtus Entella': ['Virtus Entella'],
+    'Blackburn': ['Blackburn Rovers'], 'Bolton': ['Bolton Wanderers'],
+    'Charlton': ['Charlton Athletic'], 'Derby': ['Derby County'], 'Lincoln': ['Lincoln City'],
+    'Preston': ['Preston North End'], 'QPR': ['Queens Park Rangers'],
+    'Ajax': ['AFC Ajax Amsterdam', 'Ajax Amsterdam'], 'AZ Alkmaar': ['AZ'],
+    'Den Haag': ['ADO Den Haag'], 'Excelsior': ['SBV Excelsior', 'Excelsior Rotterdam'],
+    'Feyenoord': ['Feyenoord Rotterdam'], 'For Sittard': ['Fortuna Sittard'],
+    'Nijmegen': ['NEC', 'NEC Nijmegen'], 'PSV Eindhoven': ['PSV'],
+    'Twente': ['FC Twente 65', 'FC Twente Enschede'], 'Zwolle': ['PEC Zwolle'],
+    'Academico Viseu': ['Académico de Viseu FC', 'Académico de Viseu'],
+    'Benfica': ['SL Benfica', 'Sport Lisboa e Benfica'], 'Casa Pia': ['Casa Pia AC'],
+    'Estoril': ['GD Estoril Praia', 'Estoril Praia'],
+    'Estrela': ['CF Estrela da Amadora', 'Estrela Amadora', 'Estrela da Amadora'],
+    'Guimaraes': ['Vitória SC', 'Vitória de Guimarães', 'Vitória Guimarães'],
+    'Maritimo': ['CS Marítimo'], 'Santa Clara': ['CD Santa Clara', 'Santa Clara Açores'],
+    'Sp Braga': ['Sporting Clube de Braga', 'SC Braga', 'Braga'],
+    'Sp Lisbon': ['Sporting Clube de Portugal', 'Sporting CP', 'Sporting Lisbon'],
     'Lorient': ['FC Lorient'], 'Metz': ['FC Metz'], 'Grenoble': ['Grenoble Foot 38'],
 }
 
@@ -234,6 +250,30 @@ def load_fixtures(competition, year, api_key):
         return [], f'Nie udało się pobrać terminarza: {type(exc).__name__}'
 
 
+def names_from_results(current, dated_matches):
+    """Potwierdź tożsamość przez zgodne daty, wyniki i role w obu źródłach."""
+    by_score = {}
+    for row in current.itertuples(index=False):
+        key = (row.Date.normalize(), row.FTHG, row.FTAG)
+        by_score.setdefault(key, []).append((row.HomeTeam, row.AwayTeam))
+    candidates, days = {}, {}
+    for match, kickoff in dated_matches:
+        if match.get('status') != 'FINISHED':
+            continue
+        score = match.get('score', {}).get('fullTime', {})
+        day = kickoff.normalize()
+        pairs = by_score.get((day, score.get('home'), score.get('away')), [])
+        if not pairs:
+            continue
+        for side, field in enumerate(('homeTeam', 'awayTeam')):
+            tid = team_id(match[field])
+            clubs = {pair[side] for pair in pairs}
+            candidates.setdefault(tid, clubs.copy()).intersection_update(clubs)
+            days.setdefault(tid, set()).add(day)
+    return {tid: next(iter(clubs)) for tid, clubs in candidates.items()
+            if len(clubs) == 1 and len(days[tid]) >= 3}
+
+
 def merge_fixtures(current, matches, overrides=None):
     overrides = overrides or {}
     roster = set(current.HomeTeam) | set(current.AwayTeam)
@@ -245,6 +285,7 @@ def merge_fixtures(current, matches, overrides=None):
             fixture_id = match.get('id')
             key = ('id', fixture_id) if fixture_id is not None else ('row', len(dated_matches))
             dated_matches[key] = (match, kickoff.tz_convert(None))
+    confirmed = names_from_results(current, dated_matches.values())
     for m, _ in dated_matches.values():
         for field in ('homeTeam', 'awayTeam'):
             team = m[field]
@@ -252,7 +293,7 @@ def merge_fixtures(current, matches, overrides=None):
             if tid in names:
                 continue
             variants = [team.get('name'), team.get('shortName'), team.get('tla')]
-            mapped = overrides.get(tid) or match_name(variants[:2], roster)
+            mapped = overrides.get(tid) or match_name(variants[:2], roster) or confirmed.get(tid)
             if mapped in names.values():
                 mapped = None
             if not mapped:
@@ -268,6 +309,8 @@ def merge_fixtures(current, matches, overrides=None):
         hg, ag = score.get('home'), score.get('away')
         rows.append({'Kolejka': m.get('matchday'), 'Data': d, 'Gospodarz': h, 'Gość': a,
                      'HomeID': team_id(m['homeTeam']), 'AwayID': team_id(m['awayTeam']),
+                     'Unmapped': tuple(names[team_id(m[field])] for field in ('homeTeam', 'awayTeam')
+                                       if team_id(m[field]) in unresolved),
                      'Status': m.get('status'), 'Wynik': f'{hg}:{ag}' if hg is not None and ag is not None else '—'})
         if (m.get('status') == 'FINISHED' and hg is not None and ag is not None
                 and all(team_id(m[field]) not in unresolved for field in ('homeTeam', 'awayTeam'))):
@@ -824,6 +867,8 @@ def render_match(row, current, history, standings, tau):
         gh, ga, probability = representative_score(score_matrix(*rates), *rates)
         score = (f'<div class="score forecast-score">{gh}:{ga}'
                  f'<small>Prognoza · {probability:.1%}</small></div>')
+    elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
+        score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
               'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie'}.get(row.Status, row.Status or '—')
     st.markdown(f'<div class="match-card"><div class="match-line">'
@@ -833,6 +878,11 @@ def render_match(row, current, history, standings, tau):
                 f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
                 f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                 unsafe_allow_html=True)
+    if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
+        if row.Unmapped:
+            st.caption('Sprawdź mapowanie nazw drużyn: ' + ', '.join(row.Unmapped))
+        else:
+            st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
     with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])

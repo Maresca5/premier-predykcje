@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Uzupełniono nazwy klubów w trzech nowych ligach. Przy nierozpoznanej nazwie aplikacja porównuje zakończone mecze z CSV. Karta zaplanowanego spotkania wskazuje przyczynę braku prognozy.
+
 - Dodano Championship, Eredivisie i Primeira Ligę oraz wybór progu rożnych i kartek w szczegółach meczu. Walidator raportuje częstość osiągnięcia każdego progu i rozstrzygnięć 1/X/2 w przedziałach prawdopodobieństwa.
 
 - Spotkanie bez daty nie przerywa pobierania reszty terminarza. Sprzeczne warianty nazwy na tym samym poziomie dopasowania trafiają do ręcznego sprawdzenia. Wyniki kontroli klubów i sytuacji awaryjnych opisuje [walidacja](VALIDATION.md).
