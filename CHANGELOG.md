@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Opcjonalny zapis pierwszej prognozy na trwałym woluminie SQLite umożliwia porównanie z wynikiem po meczu. Karta odróżnia wynik orientacyjny, szczegóły pokazują próbę, a porównanie kursów pomija EV.
+
 - Nad meczami z jednego dnia pojawia się polska nazwa dnia tygodnia i data. Dzisiejsze spotkania mają oznaczenie „Dzisiaj” według czasu Warszawy.
 
 - Podpisy Gospodarze, Remis i Goście są widoczne nad kursami. Tekst analizy w Kontekście ma rozmiar tekstu prognozy.

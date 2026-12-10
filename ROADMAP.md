@@ -4,6 +4,8 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 
 ## Stan obecny
 
+- Porównanie przed i po meczu korzysta z pierwszej zapisanej prognozy po skonfigurowaniu trwałego magazynu. Następny krok operacyjny to sprawdzenie trwałości po wdrożeniu i pomiar pokrycia kolejek.
+
 - Karta zaplanowanego meczu pokazuje wskazany dokładny wynik i jego prawdopodobieństwo. Szczegóły obejmują prognozy, statystyki historyczne i H2H.
 - Gole korzystają z adaptacji Dixon–Colesa, z formą i strzałami celnymi, gdy są dostępne. Dla kartek używany jest rozkład Poissona, a dla rożnych także rozkład ujemny dwumianowy przy nadmiernej zmienności. W szczegółach obu statystyk można wybrać próg liczby zdarzeń.
 - Porównanie 246 meczów Premier League wykazało zmianę częstości wskazania 1:1 z 189 do 47. Ten pomiar opisuje różnorodność wskazań. Wyniki obecnego modelu na dwóch sezonach opisuje [walidacja](VALIDATION.md).

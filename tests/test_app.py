@@ -101,6 +101,33 @@ class AppTests(unittest.TestCase):
             fetch.assert_called_once()
         app._market_fetch.clear()
 
+    def test_match_view_reads_actual_saved_forecast(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory, patch.dict(app.os.environ, {'ZIPYBETS_FORECAST_DB': str(Path(directory) / 'matches.db')}):
+            for status in ('TIMED', 'FINISHED'):
+                test = AppTest.from_string(f'from test_app import render_sample\nrender_sample({status!r})').run(timeout=30)
+                self.assertFalse(test.exception)
+            archived = [table.value for table in test.dataframe if 'Przed meczem' in table.value.columns]
+            self.assertEqual(len(archived), 1)
+            self.assertEqual(archived[0].iloc[0]['Po meczu'], '3:2')
+            self.assertIn('%', archived[0].iloc[0]['Przed meczem'])
+
+    def test_first_prematch_observation_survives_reopen(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from forecast_store import observation
+        future = (pd.Timestamp.now(tz='UTC') + pd.Timedelta(days=1)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+        past = '2000-01-01T12:00:00.000Z'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'forecasts.sqlite'
+            first = observation(path, 'PL/1', future, {'Gole': [1.0, 2.0]})
+            self.assertLess(first[0], future)
+            self.assertEqual(observation(path, 'PL/1', future, {'Gole': [4, 4]}), first)
+            self.assertEqual(observation(path, 'PL/1', future), first)
+            self.assertIsNone(observation(path, 'PL/2', past, {'Gole': [1, 1]}))
+            self.assertIsNone(observation(path, 'PL/1', past))
+
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():

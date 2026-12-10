@@ -1,4 +1,6 @@
 """Football Analytics — samodzielna aplikacja Streamlit do analizy sportowej."""
+import sqlite3
+from forecast_store import observation
 import os
 import re
 import unicodedata
@@ -345,7 +347,7 @@ def merge_fixtures(current, matches, overrides=None):
         h, a = (names[team_id(m[field])] for field in ('homeTeam', 'awayTeam'))
         score = m.get('score', {}).get('fullTime', {})
         hg, ag = score.get('home'), score.get('away')
-        rows.append({'Kolejka': m.get('matchday'), 'Data': d, 'Gospodarz': h, 'Gość': a,
+        rows.append({'FixtureID': m.get('id'), 'Kolejka': m.get('matchday'), 'Data': d, 'Gospodarz': h, 'Gość': a,
                      'HomeID': team_id(m['homeTeam']), 'AwayID': team_id(m['awayTeam']),
                      'Unmapped': tuple(names[team_id(m[field])] for field in ('homeTeam', 'awayTeam')
                                        if team_id(m[field]) in unresolved),
@@ -890,8 +892,8 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False):
                 start, end = estimate[7:9]
                 context += f' Okres danych ligowych: {start:%d.%m.%Y} – {end:%d.%m.%Y}.'
             st.markdown(f'<div class="match-detail-meta"><details><summary>Szczegóły modelu</summary>'
-                        f'<p>Najczęstsze: {escape(leader_text)}</p><p>{escape(context + dispersion)}</p>'
-                        '</details></div>', unsafe_allow_html=True)
+                        f'<p>Najczęstsze: {escape(leader_text)}</p>'
+                        f'</details><p>{escape(context + dispersion)}</p></div>', unsafe_allow_html=True)
 
 
 def match_summary(forecasts, before, home, away):
@@ -1025,12 +1027,9 @@ def render_market_odds(row, forecasts, code):
         comparison_html = '<small>Brak prognozy modelu</small>'
         if p is not None:
             edge = 100 * (p - fair)
-            ev = 100 * (p * price - 1)
             edge_color = '#36b986' if edge > 0 else '#e05b55' if edge < 0 else 'inherit'
-            ev_color = '#36b986' if ev > 0 else '#e05b55' if ev < 0 else 'inherit'
             comparison_html = (f'<small>Model {p:.1%}</small>'
-                               f'<small style="color:{edge_color}">Edge: {edge:+.1f} pp</small>'
-                               f'<small style="color:{ev_color}">EV: {ev:+.1f}%</small>')
+                               f'<small style="color:{edge_color}">Edge: {edge:+.1f} pp</small>')
         tiles.append(f'<div class="outcome"><small>{label}</small><strong>{price:.2f}</strong>'
                      f'<small>Rynek {fair:.1%}</small>'
                      f'{comparison_html}</div>')
@@ -1045,7 +1044,7 @@ def render_market_odds(row, forecasts, code):
                 f'<details><summary>Źródło i objaśnienia</summary><p>The Odds API · Pobrano: {escape(str(fetched))}'
                 f' · Marża: {(raw.sum()-1):.1%}.</p><p>Implikowane z marżą: {raw_text}.</p>'
                 '<p>Rynek = prawdopodobieństwo bez marży. Edge = model − rynek (pp). '
-                'EV = model × kurs − 1.</p></details></div>', unsafe_allow_html=True)
+                '</p></details></div>', unsafe_allow_html=True)
     return tuple(prices)
 
 
@@ -1053,6 +1052,50 @@ def render_market_odds(row, forecasts, code):
 def _market_fetch(code, db, key, force=False):
     import odds_api as oa
     return oa.fetch_odds(code, db, key, force=force)
+
+
+def render_observation(row, forecasts, current, code):
+    finished = row.Status == 'FINISHED'
+    path = os.getenv('ZIPYBETS_FORECAST_DB')
+    if finished:
+        st.markdown('**Przed meczem / po meczu**')
+    if not path or not os.path.isabs(path) or pd.isna(row.FixtureID):
+        if finished:
+            st.caption('Brak potwierdzonego zapisu przedmeczowego.')
+        return
+    kickoff = row.Data.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    payload = None
+    if row.Status in ('TIMED', 'SCHEDULED') and row.Wynik == '—' and any(forecasts.values()):
+        if ((current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
+                & (current.Date == row.Data.normalize())).any():
+            return
+        payload = {label: list(value[:2]) if value else None for label, value in forecasts.items()}
+        goals = forecasts['Gole']
+        payload['1X2'] = goal_outcomes(score_matrix(*goals[:2])) if goals else None
+    if payload is None and not finished:
+        return
+    try:
+        record = observation(path, f'football-data.org/{code}/{int(row.FixtureID)}', kickoff, payload)
+    except (OSError, sqlite3.Error, ValueError):
+        st.caption('Magazyn prognoz jest niedostępny.')
+        return
+    if finished:
+        if not record:
+            st.caption('Brak zapisu sprzed rozpoczęcia spotkania.')
+            return
+        saved, version, data = record
+        st.caption(f'Zapis UTC: {saved} · {version}')
+        chances = data['1X2']
+        before = ' / '.join(f'{p:.1%}' for p in chances) if chances else 'Brak'
+        rows = [{'Miara': '1 / X / 2', 'Przed meczem': before, 'Po meczu': row.Wynik}]
+        game = current[(current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
+                       & (current.Date == row.Data.normalize())]
+        for label, fields, _ in FORECAST_METRICS:
+            actual = game.iloc[0][list(fields)] if len(game) == 1 else None
+            rows.append({'Miara': label, 'Przed meczem': f'{sum(data[label]):.1f}' if data[label] else 'Brak',
+                         'Po meczu': str(int(actual.sum())) if actual is not None and actual.notna().all() else 'Brak'})
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+
 
 
 def render_match(row, current, history, standings, tau, code):
@@ -1065,9 +1108,11 @@ def render_match(row, current, history, standings, tau, code):
     score = f'<div class="score">{escape(row.Wynik)}{final_label}</div>'
     if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
         rates = forecasts['Gole'][:2]
-        gh, ga, probability = representative_score(score_matrix(*rates), *rates)
+        matrix = score_matrix(*rates)
+        gh, ga, probability = representative_score(matrix, *rates)
+        label = "Wynik orientacyjny" if (gh, ga) != leading_scores(matrix)[0][:2] else "Typ modelu"
         score = (f'<div class="score forecast-score">{gh}:{ga}'
-                 f'<small>Typ modelu · {probability:.1%}</small></div>')
+                 f'<small>{label} · {probability:.1%}</small></div>')
     elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
@@ -1082,6 +1127,9 @@ def render_match(row, current, history, standings, tau, code):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Historia drużyn', 'Statystyki tego meczu', 'Kontekst', 'H2H'])
         with forecast:
+            render_observation(row, forecasts, current, code)
+            if row.Status == 'FINISHED':
+                st.caption('Poniższe prognozy odtworzono obecną wersją modelu.')
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
                 render_match_summary(forecasts, before, h, a)
             forecast_panel = st.container()
@@ -1221,6 +1269,8 @@ def main():
                 f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
+    if matches:
+        st.caption('Football data provided by the Football-Data.org API')
     if notice:
         st.info(notice)
     if missing:
