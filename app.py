@@ -76,7 +76,22 @@ h1,h2,h3 { letter-spacing: -.025em; }
  .match-card { padding:12px; }
  .match-line .club { flex-wrap:wrap; overflow-wrap:anywhere; }
  .match-line .club img { width:27px;height:27px; }
- .forecast-grid { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); }
+ .forecast-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+.forecast-grid { grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 10px; }
+.forecast-grid .stats-tile, .market-grid .outcome, .forecast-outcomes .outcome { padding:8px;border-radius:8px;min-width:0;background:var(--card-bg); }
+.forecast-grid .stats-tile strong, .market-grid .outcome strong, .forecast-outcomes .outcome strong { font-size:1.15rem;line-height:1.3;display:block;font-variant-numeric:tabular-nums; }
+.forecast-grid .stats-tile small, .market-grid .outcome small, .forecast-outcomes .outcome small { font-size:.75rem;line-height:1.4;overflow-wrap:anywhere; }
+.market-grid, .forecast-outcomes { gap:6px;margin:6px 0; }
+.market-grid .market-pair { display:flex;justify-content:space-between;gap:3px;flex-wrap:wrap; }
+.match-detail-meta { font-size:.74rem;line-height:1.45;color:var(--card-muted);margin:4px 0 8px; }
+.match-detail-meta summary { cursor:pointer;font-weight:600; }
+.match-detail-meta p { font-size:inherit;margin:5px 0; }
+.compact-prob { display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--card-border);border-radius:8px;background:var(--card-bg);font-size:.82rem;margin:4px 0; }
+.compact-prob strong { font-size:1.15rem;font-variant-numeric:tabular-nums; }
+@media(max-width:560px) {
+ .forecast-grid .stats-tile, .market-grid .outcome, .forecast-outcomes .outcome { padding:6px; }
+ .forecast-grid .stats-tile small, .market-grid .outcome small, .forecast-outcomes .outcome small { font-size:.72rem; }
 }
 .table-wrap { background:var(--card-bg);border:1px solid var(--card-border);border-radius:13px;overflow-x:auto; }
 .league-table { width:100%;border-collapse:collapse;white-space:nowrap;color:var(--card-text);font-size:.83em; }
@@ -791,17 +806,17 @@ def format_typical_range(model):
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
-def render_match_forecast(forecasts, home, away, kickoff):
-    st.markdown('**Oczekiwana liczba zdarzeń**')
+def render_match_forecast(forecasts, home, away, kickoff, market_visible=False):
+    st.markdown('**Oczekiwane zdarzenia**')
     tiles = []
     for label, estimate in forecasts.items():
         total = f'{sum(estimate[:2]):.1f}' if estimate else '—'
-        split = (f'<span>{escape(home)} {estimate[0]:.1f}</span>'
-                 f'<span>{escape(away)} {estimate[1]:.1f}</span>') if estimate else '<span>Brak danych</span>'
+        split = (f'1: {estimate[0]:.1f} · 2: {estimate[1]:.1f}') if estimate else 'Brak danych'
         tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
-                     f'<strong>{total}</strong><small class="forecast-split">{split}</small></div>')
+                     f'<strong>{total}</strong><small>{split}</small></div>')
     st.markdown('<div class="stats-grid forecast-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
 
+    st.markdown('<div class="match-detail-meta">1 — gospodarze · 2 — goście</div>', unsafe_allow_html=True)
     if goals := forecasts['Gole']:
         matrix = score_matrix(*goals[:2])
         probabilities = goal_outcomes(matrix)
@@ -809,12 +824,13 @@ def render_match_forecast(forecasts, home, away, kickoff):
             f'<div class="outcome"><small>{name}</small><strong>{probability:.1%}</strong></div>'
             for name, probability in zip(('Wygrana gospodarzy', 'Remis', 'Wygrana gości'), probabilities)
         )
-        st.markdown(f'<div class="outcome-grid">{outcomes}</div>', unsafe_allow_html=True)
+        if not market_visible:
+            st.markdown(f'<div class="outcome-grid forecast-outcomes">{outcomes}</div>', unsafe_allow_html=True)
         scores = leading_scores(matrix)
-        st.caption('Najbardziej prawdopodobne wyniki: ' +
-                   ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores))
-        st.caption('Model Dixon–Colesa. Gdy trzy najczęstsze wyniki mają podobne szanse, karta pokazuje '
-                   'wynik oparty na zaokrąglonej oczekiwanej liczbie goli obu drużyn.')
+        score_text = ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores)
+        st.markdown(f'<div class="match-detail-meta">Top wyniki: {score_text}'
+                    '<details><summary>O modelu</summary><p>Dixon–Coles. Przy podobnych szansach trzech '
+                    'najczęstszych wyników karta pokazuje zaokrąglone oczekiwane gole.</p></details></div>', unsafe_allow_html=True)
 
     for tab, (label, _, tail) in zip(st.tabs(list(forecasts)), FORECAST_METRICS):
         with tab:
@@ -831,33 +847,33 @@ def render_match_forecast(forecasts, home, away, kickoff):
             league_model = count_distribution(league_home + league_away)
             for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
                 distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
-            st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(match_model)}**')
+            st.markdown(f'**Typowy zakres: {format_typical_range(match_model)}**')
             options = COUNT_THRESHOLDS[label]
             threshold = st.select_slider(
-                f'{label} łącznie · co najmniej', options=options,
+                'Próg łącznie (co najmniej)', options=options,
                 value=options[len(options) // 2],
                 key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
             chance = match_model.sf(threshold - 1)
-            st.metric(f'Szansa według modelu na {threshold} lub więcej', f'{chance:.1%}'.replace('.', ','))
+            st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance:.1%}</strong></div>', unsafe_allow_html=True)
             leaders = distribution['Model meczu'].nlargest(3)
-            st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
-                       ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
+            leader_text = ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items())
             st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
                             config={'displayModeBar': False},
                             key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
-            if label == 'Rzuty rożne' and estimate[6] is not None:
-                st.caption('Model rożnych uwzględnia większą zmienność zaobserwowaną w lidze.')
+            dispersion = ' Model rożnych uwzględnia większą zmienność.' if label == 'Rzuty rożne' and estimate[6] is not None else ''
             context = (f'Próba: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe. '
                        f'Średnia ligowa łącznie: {league_home + league_away:.1f}.')
             if label != 'Gole':
                 start, end = estimate[7:9]
                 context += f' Okres danych ligowych: {start:%d.%m.%Y} – {end:%d.%m.%Y}.'
-            st.caption(context)
+            st.markdown(f'<div class="match-detail-meta"><details><summary>Szczegóły modelu</summary>'
+                        f'<p>Najczęstsze: {escape(leader_text)}</p><p>{escape(context + dispersion)}</p>'
+                        '</details></div>', unsafe_allow_html=True)
 
 
 def render_market_odds(row, forecasts, code):
     """Kursy przedmeczowe 1X2 z istniejącego klienta The Odds API."""
-    st.markdown('**Market Odds · The Odds API (1X2)**')
+    st.markdown('**Kursy rynkowe · 1X2**')
     if row.Status not in ('SCHEDULED', 'TIMED') or row.Data <= pd.Timestamp.now(tz='UTC').tz_localize(None):
         st.caption('Kursy przedmeczowe dostępne tylko dla nadchodzących spotkań.')
         return
@@ -878,7 +894,7 @@ def render_market_odds(row, forecasts, code):
         st.warning('Brak klucza ODDS_API_KEY w konfiguracji aplikacji.')
         return
     db = 'predykcje.db'
-    force = st.button('Odśwież kursy z API', key=f'odds_{code}_{row.HomeID}_{row.AwayID}_{row.Data.isoformat()}')
+    force = st.button('↻ Odśwież kursy', key=f'odds_{code}_{row.HomeID}_{row.AwayID}_{row.Data.isoformat()}')
     try:
         # Jedno pobranie na ligę zgodnie z polityką cache istniejącego klienta.
         # Zapamiętanie wyniku w obrębie rerunu zapobiega wielokrotnym próbom przy błędzie.
@@ -924,17 +940,25 @@ def render_market_odds(row, forecasts, code):
             ev = 100 * (p * price - 1)
             edge_color = '#36b986' if edge > 0 else '#e05b55' if edge < 0 else 'inherit'
             ev_color = '#36b986' if ev > 0 else '#e05b55' if ev < 0 else 'inherit'
-            comparison_html = (f'<small>Model: {p:.1%}</small>'
+            comparison_html = (f'<small>Model {p:.1%}</small>'
                                f'<small style="color:{edge_color}">Edge: {edge:+.1f} pp</small>'
                                f'<small style="color:{ev_color}">EV: {ev:+.1f}%</small>')
         tiles.append(f'<div class="outcome"><small>{label}</small><strong>{price:.2f}</strong>'
-                     f'<small>Implikowane: {implied:.1%}</small><small>Bez marży: {fair:.1%}</small>'
+                     f'<small>Rynek {fair:.1%}</small>'
                      f'{comparison_html}</div>')
-    st.markdown('<div class="outcome-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
+    st.markdown('<div class="outcome-grid market-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
     fetched = result.get('fetched_at') or result.get('cached_at') or 'nieznany'
-    st.caption(f"Źródło: The Odds API · Bukmacher: {odds.get('bookmaker', '—')} · "
-               f"Pobrano: {fetched} · {'cache' if result.get('from_cache') else 'API'} · "
-               f"Marża (overround): {(raw.sum()-1):.1%}. Edge = model − rynek bez marży; EV = model × kurs − 1.")
+    timestamp = pd.to_datetime(fetched, utc=True, errors='coerce')
+    short_time = timestamp.tz_convert('Europe/Warsaw').strftime('%d.%m %H:%M') if not pd.isna(timestamp) else '—'
+    bookmaker = escape(str(odds.get('bookmaker', '—')))
+    raw_text = ' · '.join(f'{label}: {p:.1%}' for label, p in zip(('1', 'X', '2'), raw))
+    source = 'cache' if result.get('from_cache') else 'API'
+    st.markdown(f'<div class="match-detail-meta">{bookmaker} · {short_time} · {source}'
+                f'<details><summary>Źródło i objaśnienia</summary><p>The Odds API · Pobrano: {escape(str(fetched))}'
+                f' · Marża: {(raw.sum()-1):.1%}.</p><p>Implikowane z marżą: {raw_text}.</p>'
+                '<p>Rynek = prawdopodobieństwo bez marży. Edge = model − rynek (pp). '
+                'EV = model × kurs − 1.</p></details></div>', unsafe_allow_html=True)
+    return True
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -975,8 +999,8 @@ def render_match(row, current, history, standings, tau, code):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])
         with forecast:
-            render_market_odds(row, forecasts, code)
-            render_match_forecast(forecasts, h, a, row.Data)
+            market_visible = render_market_odds(row, forecasts, code)
+            render_match_forecast(forecasts, h, a, row.Data, market_visible=market_visible)
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
             if row.Status == 'FINISHED' and not actual.empty:
