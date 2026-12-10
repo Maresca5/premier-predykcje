@@ -4,6 +4,10 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Dodano Championship, Eredivisie i Primeira Ligę oraz wybór progu rożnych i kartek w szczegółach meczu. Walidator raportuje częstość osiągnięcia każdego progu i rozstrzygnięć 1/X/2 w przedziałach prawdopodobieństwa.
+
+- Spotkanie bez daty nie przerywa pobierania reszty terminarza. Sprzeczne warianty nazwy na tym samym poziomie dopasowania trafiają do ręcznego sprawdzenia. Wyniki kontroli klubów i sytuacji awaryjnych opisuje [walidacja](VALIDATION.md).
+
 - Usunięto zakresy z głównej karty meczu. Są dostępne przy odpowiednich wykresach w szczegółach prognozy.
 
 - Dodano zakres łącznej liczby goli z modelu Dixon–Colesa. Na głównej karcie ikony oznaczają zakresy rożnych, żółtych kartek i goli.

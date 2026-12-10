@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
-from app import (FORECAST_METRICS, LIGI, clean_results, count_distribution,
+from app import (COUNT_THRESHOLDS, FORECAST_METRICS, LIGI, clean_results, count_distribution,
                  forecast_count_model, goal_outcomes, match_forecasts, score_matrix, season_code,
                  typical_count_range)
 
@@ -40,12 +40,18 @@ def evaluate(league, code, tau, directory, seasons):
                                                       for h, a in [(home, away), (base_home, base_away)])
                     entry.update(loss=-np.log(probability @ outcome), baseline_loss=-np.log(base_probability @ outcome),
                                  brier=np.square(probability - outcome).sum(),
-                                 baseline_brier=np.square(base_probability - outcome).sum(),
-                                 draw_predicted=probability[1], draw_observed=outcome[1])
+                                 baseline_brier=np.square(base_probability - outcome).sum())
+                    for name, chance, hit in zip(('home_win', 'draw', 'away_win'), probability, outcome):
+                        entry[f'{name}_predicted'] = chance
+                        entry[f'{name}_observed'] = hit
                 else:
                     counts = past[list(fields)].sum(axis=1, min_count=2).dropna()
                     mean, variance = counts.mean(), counts.var()
-                    lower, upper, probability = typical_count_range(forecast_count_model(metric, estimate))
+                    model = forecast_count_model(metric, estimate)
+                    lower, upper, probability = typical_count_range(model)
+                    for threshold in COUNT_THRESHOLDS[metric]:
+                        entry[f'at_least_{threshold}_predicted'] = model.sf(threshold - 1)
+                        entry[f'at_least_{threshold}_observed'] = int(actual >= threshold)
                     entry.update(range_probability=probability, range_covered=int(lower <= actual <= upper),
                                  range_width=upper - lower + 1,
                                  loss=-poisson.logpmf(actual, total), baseline_loss=-poisson.logpmf(actual, baseline),
@@ -59,13 +65,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path, help='Directory with Football-Data CSVs, e.g. 2526-E0.csv')
     parser.add_argument('seasons', type=int, nargs='+', help='First season for warm-up, later seasons for evaluation')
-    parser.add_argument('--league', choices=list(LIGI), action='append')
+    parser.add_argument('--league', choices=list(LIGI), action='append', help='Repeat to select leagues (default: original five leagues)')
     parser.add_argument('--output', type=Path, help='Optional per-match CSV output')
     args = parser.parse_args()
     if len(args.seasons) < 2 or sorted(set(args.seasons)) != args.seasons:
         parser.error('Provide at least two distinct season start years in chronological order.')
     rows = []
-    for league in args.league or LIGI:
+    for league in args.league or ('Premier League', 'La Liga', 'Bundesliga', 'Serie A', 'Ligue 1'):
         code, _, tau = LIGI[league]
         rows.extend(evaluate(league, code, tau, args.directory, args.seasons))
     results = pd.DataFrame(rows)
@@ -78,6 +84,15 @@ def main():
         observed=('range_covered', 'mean'))
     print('\nTypical range coverage by probability bin')
     print(summary.round(3).to_string())
+    for predicted in (col for col in results if col.endswith('_predicted')):
+        event = predicted.removesuffix('_predicted')
+        observed = f'{event}_observed'
+        scored = results.dropna(subset=[predicted]).copy()
+        scored['bin'] = pd.cut(scored[predicted], bins=np.linspace(0, 1, 11), include_lowest=True)
+        print(event)
+        print(scored.groupby(['season', 'metric', 'bin'], observed=True).agg(
+            n=(observed, 'size'), predicted=(predicted, 'mean'), observed=(observed, 'mean')
+        ).round(3).to_string())
     if args.output:
         results.to_csv(args.output, index=False)
 

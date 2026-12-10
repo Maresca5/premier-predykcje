@@ -62,6 +62,15 @@ class AppTests(unittest.TestCase):
                 self.assertEqual(markup.count('Typowy zakres łącznie według modelu'), 3)
                 self.assertTrue(any('Okres danych ligowych' in caption.value for caption in test.caption))
 
+    def test_threshold_changes_probability_in_manual_view(self):
+        test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
+        def chance():
+            return next(m.value for m in test.metric if m.label.startswith('Szansa według modelu na 1'))
+        initial = chance()
+        test.select_slider[0].set_value(12).run()
+        self.assertFalse(test.exception)
+        self.assertLess(float(chance()[:-1].replace(',', '.')), float(initial[:-1].replace(',', '.')))
+
     def test_la_liga_opens_at_nearest_future_round(self):
         test = AppTest.from_string('from test_app import render_round_sample\nrender_round_sample()')
         test.run()
@@ -82,6 +91,43 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(len(schedule), 1)
         self.assertEqual(schedule.iloc[0].Data, pd.Timestamp('2026-09-10 12:00'))
+
+    def test_postponement_passes_through_provider_filter(self):
+        matches = [fixture('POSTPONED', None), fixture()]
+        for match in matches:
+            match['season'] = {'startDate': '2026-08-01'}
+        with patch.object(app.requests, 'get') as get:
+            get.return_value.json.return_value = {'matches': matches}
+            loaded, notice = app.load_fixtures.__wrapped__('PL', 2026, 'test-key')
+        self.assertEqual(notice, '')
+        self.assertEqual(loaded, [matches[1]])
+
+    def test_aliases_do_not_resolve_conflicting_team_names(self):
+        roster = {'Man United', 'Man City'}
+        self.assertEqual(app.match_name(['Manchester United FC', 'Man Utd'], roster), 'Man United')
+        self.assertIsNone(app.match_name(['Manchester United FC', 'Manchester City FC'], roster))
+
+    def test_new_club_has_no_invented_forecast(self):
+        current = sample_games()
+        match = {**fixture(), 'homeTeam': {'id': 99, 'name': 'New Club'}}
+        merged, schedule, roster, missing = app.merge_fixtures(current, [match])
+        self.assertIn('New Club', roster)
+        self.assertEqual(missing, [(99, 'New Club')])
+        row = schedule.iloc[0]
+        forecasts = app.match_forecasts(merged, row.Gospodarz, row.Gość,
+                                        current.Date.max() + pd.Timedelta(days=1), 30)
+        self.assertTrue(all(value is None for value in forecasts.values()))
+
+    def test_partial_csv_and_api_only_result(self):
+        bare = pd.DataFrame([{'Date': '10/09/2026', 'HomeTeam': 'Alpha', 'AwayTeam': 'Beta',
+                              'FTHG': 0, 'FTAG': 2}])
+        current = app.clean_results(bare, 2026)
+        match = {**fixture('FINISHED'), 'score': {'fullTime': {'home': 0, 'away': 2}}}
+        for source in (current, current.iloc[:0]):
+            merged, _, _, _ = app.merge_fixtures(source, [match])
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(merged.iloc[0].FTHG, 0)
+            self.assertTrue(merged[['HC', 'AC', 'HY', 'AY']].isna().all().all())
 
     def test_missing_stats_differ_from_zero(self):
         current = sample_games()

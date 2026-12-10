@@ -42,3 +42,25 @@ Granice odpowiadają 15. i 85. percentylowi rozkładu liczby zdarzeń. Obie gran
 | 2025/26 | Żółte kartki | 1726 | 80,0% | 78,7% |
 
 Skrypt wypisuje również pokrycie w grupach co 5 punktów procentowych. W sezonie 2025/26 zakresy kartek z podawanym prawdopodobieństwem 70–75% objęły wynik w 66,5% z 275 meczów. Dla przedziałów rożnych ocenianych na 80–85% pokrycie wyniosło 72,4% na 87 meczach. W widoku procent przedstawia prawdopodobieństwo modelu. Po tym pomiarze nie dopasowywano współczynnika korekty.
+
+## Łączenie terminarza i wyników
+
+Dla sezonu 2025/26 porównano sumę zbiorów gospodarzy i gości z każdego pliku `terminarz_*_2025.csv` z nazwami w sezonowym CSV pobranym przez `load_results`. Wywołanie `match_name([nazwa], roster)` dla każdej nazwy dało wzajemnie jednoznaczne pokrycie obu list. Premier League, La Liga i Serie A miały po 20 klubów, Bundesliga i Ligue 1 po 18. Kontrola obejmuje nazwy z zapisanych terminarzy. Bieżąca odpowiedź football-data.org wymaga klucza API.
+
+Testy w `tests/test_app.py` odtwarzają zmianę terminu dla tego samego identyfikatora, brak daty, zgodne i sprzeczne aliasy oraz debiut drużyny bez historii. Nowy klub pojawia się w terminarzu, a brak próby domowej lub wyjazdowej pozostawia prognozę pustą. Przy awarii CSV zakończony mecz z API może uzupełnić gole. Brakujące rożne i kartki pozostają nieznane. Przy braku terminarza i dostępnych wynikach aplikacja udostępnia ręczny wybór pary.
+
+## Kalibracja progów i rozstrzygnięć w sezonie 2025/26
+
+Próbę stanowiły mecze ośmiu lig, z historią od 2024/25. Oceniono wszystkie trzy progi oferowane w widoku każdej statystyki. Tabela pokazuje domyślne progi oraz trzy rozstrzygnięcia. Każda komórka ze skrajnym zakresem podaje średnią prognozę, częstość obserwowaną i liczebność. Kreska oznacza pusty przedział.
+
+| Zdarzenie | Mecze | Model | Obserwacja | Prognozy ≤10% (model / obserwacja, n) | Prognozy >90% (model / obserwacja, n) |
+|---|---:|---:|---:|---|---|
+| Co najmniej 10 rożnych | 2871 | 50,1% | 50,9% | — | — |
+| Co najmniej 4 kartki | 2871 | 54,2% | 54,5% | — | — |
+| Wygrana gospodarzy | 2871 | 41,9% | 43,2% | 6,0% / 22,0%, n=191 | 93,7% / 62,5%, n=64 |
+| Remis | 2871 | 26,0% | 26,0% | 6,5% / 21,8%, n=133 | — |
+| Wygrana gości | 2871 | 32,0% | 30,8% | 5,7% / 14,4%, n=416 | 93,7% / 83,3%, n=12 |
+
+Pełny wydruk walidatora zawiera liczebność, średnią prognozę i obserwację w przedziałach co 10 pkt proc. Małe grupy dają niepewną ocenę. Do odtworzenia pobierz CSV dla sezonów 2425 i 2526. Uruchom poprzednie polecenie z latami 2024 2025 dla pięciu pierwotnych lig, a następnie z opcjami `--league Championship --league Eredivisie --league "Primeira Liga"` dla trzech nowych.
+
+Dla nowych lig przyjęto dotychczasowe wagi czasowe 30 dni dla Championship i 28 dla Eredivisie i Primeira Ligi. Te parametry nie były strojone na sezonie oceny. W CSV z sezonów 2024/25, 2025/26 i części 2026/27 z 10 grudnia wszystkie zakończone mecze miały komplet par pól HC/AC, HY/AY i HST/AST. W bieżącej części sezonu było to odpowiednio 240, 134 i 116 meczów.

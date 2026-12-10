@@ -19,9 +19,13 @@ LIGI = {
     'Bundesliga': ('D1', 2002, 28),
     'Serie A': ('I1', 2019, 28),
     'Ligue 1': ('F1', 2015, 21),
+    'Championship': ('E1', 'ELC', 30),
+    'Eredivisie': ('N1', 'DED', 28),
+    'Primeira Liga': ('P1', 'PPL', 28),
 }
 COLS = ['Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG', 'HST', 'AST', 'HC', 'AC', 'HY', 'AY', 'HR', 'AR', 'HS', 'AS', 'HF', 'AF']
-LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1'}
+LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1',
+                'E1': 'ELC', 'N1': 'DED', 'P1': 'PPL'}
 
 CSS = """
 <style>
@@ -183,15 +187,14 @@ def match_name(names, roster):
     """Tylko jednoznaczne dopasowanie; bez ryzykownego fuzzy matchingu."""
     for key in (norm, club_key):
         hits = {t for t in roster if any(key(t) == key(n) for n in names if n)}
-        if len(hits) == 1:
-            return hits.pop()
+        if hits:
+            return hits.pop() if len(hits) == 1 else None
+    hits = set()
     for canonical, aliases in ALIASES.items():
         keys = {club_key(x) for x in [canonical, *aliases]}
         if any(club_key(n) in keys for n in names if n):
-            hits = {t for t in roster if club_key(t) in keys}
-            if len(hits) == 1:
-                return hits.pop()
-    return None
+            hits.update(t for t in roster if club_key(t) in keys)
+    return hits.pop() if len(hits) == 1 else None
 
 
 def clean_results(df, year):
@@ -225,7 +228,7 @@ def load_fixtures(competition, year, api_key):
         response.raise_for_status()
         matches = response.json().get('matches', [])
         filtered = [m for m in matches if str(m.get('season', {}).get('startDate', '')).startswith(str(year))
-                    and f'{year}-07-01' <= m.get('utcDate', '')[:10] < f'{year+1}-07-01']
+                    and f'{year}-07-01' <= (m.get('utcDate') or '')[:10] < f'{year+1}-07-01']
         return filtered, '' if filtered else 'API nie zwróciło terminarza bieżącego sezonu.'
     except (requests.RequestException, ValueError) as exc:
         return [], f'Nie udało się pobrać terminarza: {type(exc).__name__}'
@@ -742,6 +745,9 @@ def format_typical_range(model):
     return f'{format_count_span(lower, upper)} · {probability:.1%}'
 
 
+COUNT_THRESHOLDS = {'Rzuty rożne': (8, 10, 12), 'Żółte kartki': (3, 4, 5)}
+
+
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
     tiles = []
@@ -783,6 +789,13 @@ def render_match_forecast(forecasts, home, away, kickoff):
             for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
                 distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
             st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(match_model)}**')
+            if label in COUNT_THRESHOLDS:
+                threshold = st.select_slider(
+                    f'{label} łącznie · co najmniej', options=COUNT_THRESHOLDS[label],
+                    value=COUNT_THRESHOLDS[label][1],
+                    key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
+                chance = match_model.sf(threshold - 1)
+                st.metric(f'Szansa według modelu na {threshold} lub więcej', f'{chance:.1%}'.replace('.', ','))
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
