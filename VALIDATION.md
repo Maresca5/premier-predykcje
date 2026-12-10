@@ -73,3 +73,13 @@ Podczas wyświetlenia kolejki aplikacja próbuje utrwalić pierwszą dostępną 
 
 [OpenFootball](https://github.com/openfootball/football.json/tree/3b8066e9c5825a84536185b8f11482cee3c7cb97/2026-27) udostępnia w domenie publicznej rundy, drużyny, daty i wyniki. Kontrola 10 grudnia 2026: w każdej z ośmiu lig ostatni dostępny wynik końcowy pochodził z 20 września. Późniejsze wpisy terminarza nie uzupełniają wyników. Dane nadają się do walidacji goli; te pliki nie zawierają rożnych, kartek ani strzałów celnych. Nie włączono ich jako źródła bieżących wyników.
 [Football-data.org](https://www.football-data.org/coverage) obejmuje wszystkie osiem lig aplikacji w darmowym planie. [Cennik](https://www.football-data.org/pricing) podaje terminarz, tabele, opóźnione wyniki i limit 10 żądań/min. Wykorzystujemy istniejący terminarz i identyfikator spotkania.
+
+### Trwały zapis na Streamlit Community Cloud
+
+Opcjonalną bazę PostgreSQL 12+ można uruchomić np. w darmowym projekcie Neon. Właściciel wybiera dostawcę i region, tworzy bazę oraz rolę z dostępem do niej i możliwością utworzenia tabeli w schemacie public. W ustawieniach aplikacji Community Cloud → Secrets dodaje na najwyższym poziomie TOML:
+
+    ZIPYBETS_FORECAST_DATABASE_URL = "<postgresql URL dostawcy z wymaganym TLS>"
+
+Nie umieszczaj adresu z hasłem w repozytorium. Streamlit udostępnia sekrety najwyższego poziomu jako zmienne środowiskowe. PostgreSQL ma pierwszeństwo przed SQLite; jego awaria wyświetla komunikat i nie przekierowuje zapisów do innego magazynu. Bez obu ustawień funkcja jest wyłączona. Dane SQLite pozostają w swoim pliku; podłączenie PostgreSQL rozpoczyna zapis w wybranej bazie.
+
+Otwórz kolejkę z przyszłym meczem mającym prognozę. W konsoli własnej bazy sprawdź identyfikator i czas zapisu poleceniem `SELECT fixture, saved, kickoff, version FROM public.match_forecast_v1 ORDER BY saved DESC LIMIT 10`. Po restarcie i ponownym wdrożeniu sprawdź, czy ten sam rekord nadal istnieje i zachował czas. Po zakończeniu meczu porównanie odczyta ten rekord. Bez odwiedzin kolejki nie ma gwarancji zapisania prognozy. [Instrukcja Neon dla Streamlit](https://docs.streamlit.io/develop/tutorials/databases/neon).

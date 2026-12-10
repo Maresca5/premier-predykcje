@@ -1,6 +1,6 @@
 """Football Analytics — samodzielna aplikacja Streamlit do analizy sportowej."""
 import sqlite3
-from forecast_store import observation
+from forecast_store import observation, postgres_observation
 import os
 import re
 import unicodedata
@@ -1056,10 +1056,11 @@ def _market_fetch(code, db, key, force=False):
 
 def render_observation(row, forecasts, current, code):
     finished = row.Status == 'FINISHED'
+    dsn = os.getenv('ZIPYBETS_FORECAST_DATABASE_URL')
     path = os.getenv('ZIPYBETS_FORECAST_DB')
     if finished:
         st.markdown('**Przed meczem / po meczu**')
-    if not path or not os.path.isabs(path) or pd.isna(row.FixtureID):
+    if pd.isna(row.FixtureID) or not (dsn or (path and os.path.isabs(path))):
         if finished:
             st.caption('Brak potwierdzonego zapisu przedmeczowego.')
         return
@@ -1075,7 +1076,11 @@ def render_observation(row, forecasts, current, code):
     if payload is None and not finished:
         return
     try:
-        record = observation(path, f'football-data.org/{code}/{int(row.FixtureID)}', kickoff, payload)
+        fixture = f'football-data.org/{code}/{int(row.FixtureID)}'
+        if dsn:
+            record = postgres_observation(dsn, fixture, kickoff, payload)
+        else:
+            record = observation(path, fixture, kickoff, payload)
     except (OSError, sqlite3.Error, ValueError):
         st.caption('Magazyn prognoz jest niedostępny.')
         return
