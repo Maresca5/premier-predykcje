@@ -18,7 +18,8 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 ## 2. Ulepszanie modelu na podstawie pomiarów
 
 - [x] Porównaj Poissona i rozkład ujemny dwumianowy na wspólnej próbie rożnych i kartek. Wdrożono drugi rozkład dla rożnych przy zaobserwowanej nadmiernej zmienności.
-- [ ] Zmierz kalibrację prawdopodobieństw w przedziałach i osobno dla skrajnych wartości.
+- [x] Zmierz pokrycie typowych zakresów rożnych i kartek, również według przedziałów podawanego prawdopodobieństwa.
+- [ ] Sprawdź kalibrację skrajnych wartości oraz rozstrzygnięć meczu w przedziałach prawdopodobieństwa.
 - [ ] Przetestuj wpływ formy, wagi starszych meczów i sposobu przybliżania estymat drużyny do średniej ligowej w małych próbach.
 - [ ] Dla goli porównaj Dixon–Colesa z prostszą bazą ligową oraz zmierz osobno wpływ strzałów celnych i dostępność tej statystyki.
 - [ ] Zmieniaj model produkcyjny po weryfikacji na okresie testowym oddzielonym od okresu doboru parametrów. Przy rozbieżnych wynikach między ligami udokumentuj kompromis.
@@ -26,5 +27,6 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 ## 3. Interfejs i stabilność
 
 - [x] Przejrzyj kartę meczu i wykresy na wąskim ekranie oraz w jasnym i ciemnym motywie. Ułatw odczyt najważniejszych prawdopodobieństw z poziomu pierwszego widoku.
-- [ ] Ujednolić komunikaty o brakujących danych. W prognozie podawaj liczbę spotkań i okres danych, a w historii czytelnie oznaczaj zaobserwowane wartości.
+- [x] Pokaż typowe zakresy na kartach meczów oraz liczebność próby, okres danych i średnią ligową w szczegółach rożnych i kartek.
+- [ ] Ujednolić komunikaty o brakujących danych i czytelnie oznaczać zaobserwowane wartości w historii.
 - [x] Utrwal test startu aplikacji i test widoku bez klucza API. Po zmianach wdrożeniowych sprawdź wersję uruchomioną w Streamlit, gdy można otworzyć panel.

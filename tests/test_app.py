@@ -56,8 +56,12 @@ class AppTests(unittest.TestCase):
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
                     self.assertIn('forecast-score', markup)
+                    self.assertIn('Rzuty rożne łącznie', markup)
+                    self.assertIn('Żółte kartki łącznie', markup)
                 elif status == 'FINISHED':
                     self.assertIn('class="score">3:2', markup)
+                    self.assertNotIn('range-chip', markup)
+                self.assertTrue(any('Okres danych ligowych' in caption.value for caption in test.caption))
 
     def test_la_liga_opens_at_nearest_future_round(self):
         test = AppTest.from_string('from test_app import render_round_sample\nrender_round_sample()')
@@ -101,6 +105,17 @@ class AppTests(unittest.TestCase):
         self.assertAlmostEqual(model.mean(), mean)
         self.assertGreater(model.var(), mean)
         self.assertAlmostEqual(float(np.sum(model.pmf(np.arange(16))) + model.sf(15)), 1.0)
+
+    def test_typical_range_has_the_displayed_probability(self):
+        for rate, dispersion in [(0, None), (4.0, None), (10.4, 12.0)]:
+            with self.subTest(rate=rate, dispersion=dispersion):
+                model = app.count_distribution(rate, dispersion)
+                lower, upper, chance = app.typical_count_range(model)
+                self.assertGreaterEqual(lower, 0)
+                self.assertGreaterEqual(upper, lower)
+                self.assertGreaterEqual(chance, 0.70 - 1e-12)
+                self.assertAlmostEqual(chance, sum(model.pmf(range(lower, upper + 1))))
+                self.assertIn(f'{chance:.1%}', app.format_typical_range(model))
 
     def test_provider_without_key_or_network(self):
         with patch.object(app.requests, 'get', side_effect=app.requests.ConnectionError('offline')) as get:

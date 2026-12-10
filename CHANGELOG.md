@@ -4,6 +4,9 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Dodano typowe zakresy łącznej liczby rożnych i żółtych kartek na kartach zaplanowanych meczów oraz zmierzono ich pokrycie na historycznych kolejkach.
+- Przy rozkładach rożnych i kartek pokazano okres danych, liczebność próby oraz średnią ligową.
+
 - Dopasowano karty, paski dat i elementy analiz do aktywnego motywu Streamlit oraz zwiększono kontrast tekstu pomocniczego i oznaczeń formy.
 
 - Domyślna kolejka wynika z daty najbliższego przyszłego meczu. Archiwalne wpisy z nadal aktywnym statusem nie cofają terminarza.

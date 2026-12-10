@@ -29,3 +29,16 @@ python -m unittest discover -s tests
 Dla goli log loss dotyczy rozstrzygnięcia meczu, a MAE dotyczy sumy bramek. Średnie prawdopodobieństwo remisu wyniosło 25,7% i 26,1% wobec zaobserwowanych 25,1% i 25,6%. To kontrola średniej kalibracji dla remisu. Wyniki Brier dla modelu / ligi wyniosły 0,645 / 0,660 i 0,661 / 0,654. Potrzeba jeszcze kalibracji w zakresach prawdopodobieństwa i pomiaru wpływu formy i strzałów celnych.
 
 Dla rożnych rozkład ujemny dwumianowy ma niewielką przewagę log loss w obu sezonach. Wykres meczu używa go, gdy wariancja historyczna liczby rożnych przekracza średnią. Średnia oczekiwana pozostaje tą samą liczbą, więc zmiana rozkładu nie zmienia MAE. Dla kartek różnica w późniejszym sezonie jest marginalna, więc w widoku pozostaje Poisson.
+
+## Typowe zakresy rożnych i żółtych kartek
+
+Granice odpowiadają 15. i 85. percentylowi rozkładu liczby zdarzeń. Obie granice są włączone do przedziału. Ponieważ liczba zdarzeń jest całkowita, wyświetlane prawdopodobieństwo to pełna masa przedziału, zwykle większa niż 70%. Ocena obejmuje tylko spotkania, w których dostępne były zarówno prognoza, jak i rzeczywista liczba zdarzeń.
+
+| Sezon | Zdarzenie | Mecze | Średnie prawdopodobieństwo modelu | Rzeczywiste pokrycie |
+|---|---|---:|---:|---:|
+| 2024/25 | Rożne | 1724 | 76,4% | 75,3% |
+| 2025/26 | Rożne | 1726 | 76,4% | 75,3% |
+| 2024/25 | Żółte kartki | 1724 | 79,7% | 77,6% |
+| 2025/26 | Żółte kartki | 1726 | 80,0% | 78,7% |
+
+Skrypt wypisuje również pokrycie w grupach co 5 punktów procentowych. W sezonie 2025/26 zakresy kartek z podawanym prawdopodobieństwem 70–75% objęły wynik w 66,5% z 275 meczów. Dla przedziałów rożnych ocenianych na 80–85% pokrycie wyniosło 72,4% na 87 meczach. W widoku procent przedstawia prawdopodobieństwo modelu. Po tym pomiarze nie dopasowywano współczynnika korekty.

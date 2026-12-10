@@ -7,7 +7,8 @@ import pandas as pd
 from scipy.stats import poisson
 
 from app import (FORECAST_METRICS, LIGI, clean_results, count_distribution,
-                 goal_outcomes, match_forecasts, score_matrix, season_code)
+                 forecast_count_model, goal_outcomes, match_forecasts, score_matrix, season_code,
+                 typical_count_range)
 
 
 def evaluate(league, code, tau, directory, seasons):
@@ -44,7 +45,10 @@ def evaluate(league, code, tau, directory, seasons):
                 else:
                     counts = past[list(fields)].sum(axis=1, min_count=2).dropna()
                     mean, variance = counts.mean(), counts.var()
-                    entry.update(loss=-poisson.logpmf(actual, total), baseline_loss=-poisson.logpmf(actual, baseline),
+                    lower, upper, probability = typical_count_range(forecast_count_model(metric, estimate))
+                    entry.update(range_probability=probability, range_covered=int(lower <= actual <= upper),
+                                 range_width=upper - lower + 1,
+                                 loss=-poisson.logpmf(actual, total), baseline_loss=-poisson.logpmf(actual, baseline),
                                  candidate_loss=-count_distribution(total, estimate[6]).logpmf(actual),
                                  observed=actual, predicted=total, dispersion=variance / mean if mean else np.nan)
                 rows.append(entry)
@@ -66,6 +70,14 @@ def main():
         rows.extend(evaluate(league, code, tau, args.directory, args.seasons))
     results = pd.DataFrame(rows)
     print(results.groupby(['season', 'metric']).mean(numeric_only=True).round(3).to_string())
+    intervals = results.dropna(subset=['range_probability']).copy()
+    intervals['probability_bin'] = pd.cut(intervals.range_probability, bins=np.arange(0, 1.01, 0.05),
+                                          include_lowest=True)
+    summary = intervals.groupby(['season', 'metric', 'probability_bin'], observed=True).agg(
+        n=('range_covered', 'size'), forecast=('range_probability', 'mean'),
+        observed=('range_covered', 'mean'))
+    print('\nTypical range coverage by probability bin')
+    print(summary.round(3).to_string())
     if args.output:
         results.to_csv(args.output, index=False)
 

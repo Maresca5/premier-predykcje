@@ -46,6 +46,10 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .score small { display:block;color:var(--card-muted);font-size:.46em;font-weight:600; }
 .score.forecast-score { color:var(--card-text);border-bottom:2px solid #36b986; }
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
+.range-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px; }
+.range-chip { border:1px solid var(--card-border);border-radius:8px;padding:7px 9px;color:var(--card-text); }
+.range-chip small { display:block;color:var(--card-muted);font-size:.73rem; }
+.range-chip strong { display:block;font-size:.95rem; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
@@ -567,6 +571,17 @@ def count_distribution(rate, dispersion_size=None):
     return poisson(rate)
 
 
+def typical_count_range(model):
+    """Integer interval between the 15th and 85th percentiles and its full mass."""
+    lower, upper = (int(value) for value in model.ppf([0.15, 0.85]))
+    return lower, upper, float(model.cdf(upper) - model.cdf(lower - 1))
+
+
+def forecast_count_model(label, estimate):
+    dispersion = estimate[6] if label == 'Rzuty rożne' else None
+    return count_distribution(sum(estimate[:2]), dispersion)
+
+
 def forecast_counts(history, home, away, kickoff, tau, columns):
     home_count, away_count = columns
     games = history.loc[history.Date < kickoff.normalize()].dropna(subset=list(columns))
@@ -603,6 +618,7 @@ def forecast_counts(history, home, away, kickoff, tau, columns):
         float(np.average(games[home_count], weights=weights)),
         float(np.average(games[away_count], weights=weights)),
         count_dispersion_size(games[home_count] + games[away_count]),
+        games.Date.min(), games.Date.max(),
     )
 
 
@@ -715,6 +731,24 @@ def forecast_distribution_chart(distribution):
     return chart
 
 
+def format_typical_range(model):
+    lower, upper, probability = typical_count_range(model)
+    label = str(lower) if lower == upper else f'{lower}–{upper}'
+    return f'{label} · {probability:.1%}'
+
+
+def match_range_summary(forecasts):
+    chips = []
+    for label in ('Rzuty rożne', 'Żółte kartki'):
+        estimate = forecasts[label]
+        if estimate is not None:
+            value = format_typical_range(forecast_count_model(label, estimate))
+            chips.append(f'<div class="range-chip"><small>{label} łącznie</small><strong>{value}</strong></div>')
+    if not chips:
+        return ''
+    return '<div class="range-grid" aria-label="Typowe zakresy według modelu">' + ''.join(chips) + '</div>'
+
+
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
     tiles = []
@@ -756,9 +790,12 @@ def render_match_forecast(forecasts, home, away, kickoff):
                     totals = np.bincount(indices, weights=matrix.ravel())
                     distribution[series] = 100 * np.append(totals[:tail], totals[tail:].sum())
                 else:
-                    dispersion = estimate[6] if label == 'Rzuty rożne' and series == 'Model meczu' else None
-                    model = count_distribution(rate, dispersion)
+                    model = (forecast_count_model(label, estimate) if series == 'Model meczu'
+                             else count_distribution(rate))
                     distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
+            if label != 'Gole':
+                model = forecast_count_model(label, estimate)
+                st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(model)}**')
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
@@ -767,7 +804,12 @@ def render_match_forecast(forecasts, home, away, kickoff):
                             key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
             if label == 'Rzuty rożne' and estimate[6] is not None:
                 st.caption('Model rożnych uwzględnia większą zmienność zaobserwowaną w lidze.')
-            st.caption(f'Dane sprzed meczu: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe.')
+            context = (f'Próba: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe. '
+                       f'Średnia ligowa łącznie: {league_home + league_away:.1f}.')
+            if label != 'Gole':
+                start, end = estimate[7:9]
+                context += f' Okres danych ligowych: {start:%d.%m.%Y} – {end:%d.%m.%Y}.'
+            st.caption(context)
 
 
 def render_match(row, current, history, standings, tau):
@@ -789,7 +831,8 @@ def render_match(row, current, history, standings, tau):
                 f'{score}'
                 f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
                 f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
-                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div>'
+                f'{match_range_summary(forecasts) if row.Status in ("SCHEDULED", "TIMED") else ""}</div>',
                 unsafe_allow_html=True)
     with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
