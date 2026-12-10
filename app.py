@@ -1148,6 +1148,15 @@ def warsaw_time(utc_time):
     return utc_time.tz_localize('UTC').tz_convert('Europe/Warsaw')
 
 
+def match_day_heading(day, today):
+    weekdays = ('poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela')
+    weekday = weekdays[day.weekday()]
+    date_text = day.strftime('%d.%m' if day.year == today.year else '%d.%m.%Y')
+    if day == today:
+        return f'Dzisiaj · {weekday}, {date_text}'
+    return f'{weekday.capitalize()} · {date_text}'
+
+
 def default_round(schedule, now):
     dated = schedule.dropna(subset=['Kolejka', 'Data']).sort_values('Data')
     upcoming = dated[(dated.Data >= now) & dated.Status.isin(['SCHEDULED', 'TIMED'])]
@@ -1174,8 +1183,9 @@ def render_round(schedule, current, history, standings, tau, code, year):
     selected = st.selectbox('Kolejka', rounds, index=rounds.index(default),
                             key=f'round_{code}_{year}_{default}')
     games = schedule[schedule.Kolejka == selected].sort_values('Data')
+    today = warsaw_time(now).date()
     for day, group in games.groupby(warsaw_time(pd.DatetimeIndex(games.Data)).date, sort=True):
-        st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="date-bar" role="heading" aria-level="3">{match_day_heading(day, today)}</div>', unsafe_allow_html=True)
         for row in group.itertuples(index=False):
             render_match(row, current, history, standings, tau, code)
 

@@ -63,6 +63,16 @@ class AppTests(unittest.TestCase):
                 self.assertEqual(markup.count('Typowy zakres:'), 3)
                 self.assertIn('Okres danych ligowych', markup)
 
+    def test_match_day_heading(self):
+        today = pd.Timestamp('2026-12-10').date()
+        for utc, expected in [('2026-12-09 23:00', 'Dzisiaj · czwartek, 10.12'),
+                              ('2026-12-10 23:00', 'Piątek · 11.12'),
+                              ('2026-06-01 22:00', 'Wtorek · 02.06'),
+                              ('2026-12-31 23:00', 'Piątek · 01.01.2027'),
+                              ('2025-12-10 12:00', 'Środa · 10.12.2025')]:
+            day = app.warsaw_time(pd.Timestamp(utc)).date()
+            self.assertEqual(app.match_day_heading(day, today), expected)
+
     def test_warsaw_midnight_and_dst(self):
         for utc, local in [('2026-06-01 22:00', '02 00:00 CEST'), ('2026-12-01 22:00', '01 23:00 CET')]:
             self.assertEqual(app.warsaw_time(pd.Timestamp(utc)).strftime('%d %H:%M %Z'), local)

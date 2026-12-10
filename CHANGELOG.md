@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Nad meczami z jednego dnia pojawia się polska nazwa dnia tygodnia i data. Dzisiejsze spotkania mają oznaczenie „Dzisiaj” według czasu Warszawy.
+
 - Podpisy Gospodarze, Remis i Goście są widoczne nad kursami. Tekst analizy w Kontekście ma rozmiar tekstu prognozy.
 
 - Kursy zajmują trzy równe pola z delikatnym gradientem; nazwę grupy odczytuje czytnik ekranu.
