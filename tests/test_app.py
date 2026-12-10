@@ -55,8 +55,7 @@ class AppTests(unittest.TestCase):
                 markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
-                    self.assertIn('10+ rożnych', markup)
-                    self.assertIn('4+ żółte kartki', markup)
+                    self.assertIn('forecast-score', markup)
                 elif status == 'FINISHED':
                     self.assertIn('class="score">3:2', markup)
                 self.assertNotIn('range-chip', markup)

@@ -4,8 +4,6 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
-- Karty kolejki pokazują szanse na 10+ rożnych i 4+ kartek. Jeden wybrany mecz ma otwarty panel analizy, a suwaki pokazują też szansę według modelu ligowego.
-
 - Poprawiono logo Eredivisie, dodano progi 9 i 11 rożnych oraz suwak łącznej liczby goli od 1 do 5.
 
 - Uzupełniono nazwy klubów w trzech nowych ligach. Przy nierozpoznanej nazwie aplikacja porównuje zakończone mecze z CSV. Karta zaplanowanego spotkania wskazuje przyczynę braku prognozy.

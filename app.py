@@ -791,7 +791,6 @@ def format_typical_range(model):
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
-@st.fragment
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
     tiles = []
@@ -814,7 +813,8 @@ def render_match_forecast(forecasts, home, away, kickoff):
         scores = leading_scores(matrix)
         st.caption('Najbardziej prawdopodobne wyniki: ' +
                    ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores))
-
+        st.caption('Model Dixon–Colesa. Gdy trzy najczęstsze wyniki mają podobne szanse, karta pokazuje '
+                   'wynik oparty na zaokrąglonej oczekiwanej liczbie goli obu drużyn.')
 
     for tab, (label, _, tail) in zip(st.tabs(list(forecasts)), FORECAST_METRICS):
         with tab:
@@ -828,8 +828,7 @@ def render_match_forecast(forecasts, home, away, kickoff):
             distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
             match_model = (goal_total_distribution(matrix) if label == 'Gole'
                            else forecast_count_model(label, estimate))
-            league_model = (goal_total_distribution(score_matrix(league_home, league_away))
-                            if label == 'Gole' else count_distribution(league_home + league_away))
+            league_model = count_distribution(league_home + league_away)
             for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
                 distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
             st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(match_model)}**')
@@ -840,7 +839,6 @@ def render_match_forecast(forecasts, home, away, kickoff):
                 key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
             chance = match_model.sf(threshold - 1)
             st.metric(f'Szansa według modelu na {threshold} lub więcej', f'{chance:.1%}'.replace('.', ','))
-            st.caption(f'Model ligowy dla tego progu: {league_model.sf(threshold - 1):.1%}'.replace('.', ','))
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
@@ -857,20 +855,20 @@ def render_match_forecast(forecasts, home, away, kickoff):
             st.caption(context)
 
 
-def render_match_card(row, current, history, tau):
+def render_match(row, current, history, standings, tau):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
     before = current[current.Date < row.Data.normalize()]
     h_html, a_html = escape(h), escape(a)
     forecasts = match_forecasts(history, h, a, row.Data, tau)
     score = f'<div class="score">{escape(row.Wynik)}</div>'
-    summary = ''
-    if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
-        score = '<div class="score">–</div>'
-        for label, threshold, title in [('Rzuty rożne', 10, '10+ rożnych'), ('Żółte kartki', 4, '4+ żółte kartki')]:
-            estimate = forecasts[label]
-            chance = f'{forecast_count_model(label, estimate).sf(threshold - 1):.0%}' if estimate else 'Brak danych'
-            summary += f'<div class="match-meta">{title} · <strong>{chance}</strong></div>'
+    if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
+        rates = forecasts['Gole'][:2]
+        gh, ga, probability = representative_score(score_matrix(*rates), *rates)
+        score = (f'<div class="score forecast-score">{gh}:{ga}'
+                 f'<small>Prognoza · {probability:.1%}</small></div>')
+    elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
+        score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
               'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie'}.get(row.Status, row.Status or '—')
     st.markdown(f'<div class="match-card"><div class="match-line">'
@@ -878,20 +876,14 @@ def render_match_card(row, current, history, tau):
                 f'{score}'
                 f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
                 f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
-                f'{summary}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                 unsafe_allow_html=True)
     if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
         if row.Unmapped:
             st.caption('Sprawdź mapowanie nazw drużyn: ' + ', '.join(row.Unmapped))
         else:
             st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
-    return forecasts
-
-
-def render_match_details(row, current, history, standings, tau, forecasts):
-    h, a = row.Gospodarz, row.Gość
-    before = current[current.Date < row.Data.normalize()]
-    with st.container():
+    with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])
         with forecast:
@@ -966,15 +958,10 @@ def render_round(schedule, current, history, standings, tau, code, year):
     selected = st.selectbox('Kolejka', rounds, index=rounds.index(default),
                             key=f'round_{code}_{year}_{default}')
     games = schedule[schedule.Kolejka == selected].sort_values('Data')
-    options = {}
     for day, group in games.groupby(games.Data.dt.date, sort=True):
         st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
         for row in group.itertuples(index=False):
-            name = f'{row.Gospodarz} – {row.Gość} · {row.Data:%d.%m %H:%M}'
-            options[name] = (row, render_match_card(row, current, history, tau))
-    choice = st.selectbox('Szczegóły spotkania', list(options), key=f'match_{code}_{year}_{selected}')
-    row, forecasts = options[choice]
-    render_match_details(row, current, history, standings, tau, forecasts)
+            render_match(row, current, history, standings, tau)
 
 
 def main():
