@@ -2,7 +2,7 @@
 
 ## Cel projektu
 
-Football Analytics to polskojęzyczna aplikacja Streamlit do przedmeczowej analizy piłki nożnej. Priorytetem są prognozy liczby rożnych i żółtych kartek, a następnie goli i wyniku. Statystyki historyczne pomagają zrozumieć dane stojące za prognozą.
+Zipybets to polskojęzyczna aplikacja Streamlit do przedmeczowej analizy piłki nożnej. Priorytetem są prognozy liczby rożnych i żółtych kartek, a następnie goli i wyniku. Statystyki historyczne pomagają zrozumieć dane stojące za prognozą.
 
 ## Gdzie pracować
 

@@ -63,6 +63,10 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .stats-tile small { display:block;color:var(--card-muted);font-size:.73em; }
 .stats-tile strong { font-size:1.45em; }
 .forecast-tile { min-width:0; }
+.outcome-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0; }
+.outcome { border:1px solid var(--card-border);border-radius:8px;padding:8px 10px;color:var(--card-text); }
+.outcome small { display:block;color:var(--card-muted);font-size:.77rem;line-height:1.2; }
+.outcome strong { display:block;font-size:1.12rem; }
 .stats-tile .forecast-split { display:flex; flex-wrap:wrap; gap:4px 12px; }
 @media (max-width:560px) {
  .match-card { padding:12px; }
@@ -725,9 +729,11 @@ def render_match_forecast(forecasts, home, away, kickoff):
     if goals := forecasts['Gole']:
         matrix = score_matrix(*goals[:2])
         probabilities = goal_outcomes(matrix)
-        for col, name, probability in zip(st.columns(3),
-                                          ['Wygrana gospodarzy', 'Remis', 'Wygrana gości'], probabilities):
-            col.metric(name, f'{probability:.1%}')
+        outcomes = ''.join(
+            f'<div class="outcome"><small>{name}</small><strong>{probability:.1%}</strong></div>'
+            for name, probability in zip(('Wygrana gospodarzy', 'Remis', 'Wygrana gości'), probabilities)
+        )
+        st.markdown(f'<div class="outcome-grid">{outcomes}</div>', unsafe_allow_html=True)
         scores = leading_scores(matrix)
         st.caption('Najbardziej prawdopodobne wyniki: ' +
                    ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores))
@@ -834,17 +840,31 @@ def render_match(row, current, history, standings, tau):
                 render_score_review(before, row)
 
 
-def render_round(schedule, current, history, standings, tau):
+def default_round(schedule, now):
+    dated = schedule.dropna(subset=['Kolejka', 'Data']).sort_values('Data')
+    upcoming = dated[(dated.Data >= now) & dated.Status.isin(['SCHEDULED', 'TIMED'])]
+    if not upcoming.empty:
+        return upcoming.iloc[0].Kolejka
+    live = dated[(dated.Data >= now - pd.Timedelta(hours=3)) & (dated.Data <= now)
+                 & dated.Status.isin(['IN_PLAY', 'PAUSED'])]
+    if not live.empty:
+        return live.iloc[-1].Kolejka
+    finished = dated[(dated.Data <= now) & (dated.Status == 'FINISHED')]
+    return finished.iloc[-1].Kolejka if not finished.empty else schedule.Kolejka.max()
+
+
+def render_round(schedule, current, history, standings, tau, code, year):
     if schedule.empty:
-        st.info('Brak terminarza z API. Podaj klucz w panelu bocznym.')
+        st.info('Terminarz jest niedostępny. Możesz wybrać drużyny ręcznie.')
         return
     rounds = sorted(schedule.Kolejka.dropna().unique())
     if not rounds:
         st.caption('Brak kolejek.')
         return
-    future = schedule[schedule.Status.isin(['SCHEDULED', 'TIMED', 'IN_PLAY'])].sort_values('Data')
-    default = future.iloc[0].Kolejka if not future.empty else rounds[-1]
-    selected = st.selectbox('Kolejka', rounds, index=rounds.index(default) if default in rounds else 0)
+    now = pd.Timestamp.now(tz='UTC').tz_localize(None)
+    default = default_round(schedule, now)
+    selected = st.selectbox('Kolejka', rounds, index=rounds.index(default),
+                            key=f'round_{code}_{year}_{default}')
     games = schedule[schedule.Kolejka == selected].sort_values('Data')
     for day, group in games.groupby(games.Data.dt.date, sort=True):
         st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
@@ -853,7 +873,7 @@ def render_round(schedule, current, history, standings, tau):
 
 
 def main():
-    st.set_page_config(page_title='Football Analytics', page_icon='⚽', layout='wide')
+    st.set_page_config(page_title='Zipybets', page_icon='⚽', layout='wide')
     st.markdown(CSS, unsafe_allow_html=True)
     year = season_year()
     league = st.sidebar.selectbox('Liga', list(LIGI))
@@ -862,16 +882,13 @@ def main():
         default_key = st.secrets.get('FOOTBALL_DATA_API_KEY', '')
     except Exception:
         default_key = ''
-    key = st.sidebar.text_input('Klucz football-data.org (opcjonalny)', value=default_key or os.getenv('FOOTBALL_DATA_API_KEY', ''), type='password')
-    if st.sidebar.button('Odśwież dane'):
-        st.cache_data.clear()
-        st.rerun()
+    key = default_key or os.getenv('FOOTBALL_DATA_API_KEY', '')
     current, error = load_results(code, year)
     matches, notice = load_fixtures(competition, year, key)
     _, _, _, missing = merge_fixtures(current, matches)
     if missing:
         overrides = {}
-        with st.sidebar.expander('Mapowanie nazw drużyn'):
+        with st.expander('Mapowanie nazw drużyn'):
             options = ['—'] + sorted(set(current.HomeTeam) | set(current.AwayTeam))
             for tid, label in missing:
                 selection = st.selectbox(label, options, key=f'mapping_{code}_{year}_{tid}')
@@ -881,30 +898,29 @@ def main():
         overrides = {}
     current, schedule, roster, missing = merge_fixtures(current, matches, overrides)
     st.markdown(f'<div class="hero"><img src="https://crests.football-data.org/{LEAGUE_ICONS[code]}.png" alt="">'
-                f'<div><strong>Football Analytics · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
+                f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
     if notice:
         st.info(notice)
     if missing:
-        st.warning('Nazwy wymagające sprawdzenia: ' + ', '.join(label for _, label in missing) + '. Ustaw dopasowanie w panelu bocznym.')
+        st.warning('Nazwy wymagające sprawdzenia: ' + ', '.join(label for _, label in missing) + '. Ustaw dopasowanie w sekcji mapowania.')
     if not roster or current.empty:
         st.warning('Brak wyników bieżącego sezonu. Spróbuj odświeżyć dane później.')
         return
     st.caption(f'Ostatni wynik w bazie: {current.Date.max():%d.%m.%Y}')
     standings = table(current, roster)
-    h2h_count = st.sidebar.selectbox('Historia H2H i modelu (sezony)', [1,2,3,4], index=3)
     history = [current]
-    for old_year in range(year-1, year-h2h_count, -1):
+    for old_year in range(year - 1, year - 4, -1):
         old, err = load_results(code, old_year)
         if err:
-            st.sidebar.warning(f'Brak danych H2H: {season_label(old_year)}')
+            st.warning(f'Brak danych historycznych: {season_label(old_year)}')
         history.append(old)
     all_games = pd.concat(history, ignore_index=True)
     ids = crest_index(schedule)
     matches_tab, overview, teams, h2h, model = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H','📉 Model historyczny'])
     with matches_tab:
-        render_round(schedule, current, all_games, standings, tau)
+        render_round(schedule, current, all_games, standings, tau, code, year)
         if (schedule.empty or schedule.Kolejka.isna().all()) and len(roster) >= 2:
             st.subheader('Prognoza dla wybranej pary')
             left, right = st.columns(2)

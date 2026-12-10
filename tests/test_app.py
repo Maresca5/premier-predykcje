@@ -31,6 +31,18 @@ def render_sample(status):
         app.main()
 
 
+def render_round_sample():
+    now = pd.Timestamp.now(tz='UTC')
+    fixtures = [
+        {**fixture('TIMED', (now - pd.Timedelta(days=40)).isoformat()), 'matchday': 8},
+        {**fixture('TIMED', (now + pd.Timedelta(days=3)).isoformat()), 'id': 43, 'matchday': 16},
+        {**fixture('TIMED', (now + pd.Timedelta(days=9)).isoformat()), 'id': 44, 'matchday': 17},
+    ]
+    with patch.object(app, 'load_results', return_value=(sample_games(), '')), \
+            patch.object(app, 'load_fixtures', return_value=(fixtures, '')):
+        app.main()
+
+
 class AppTests(unittest.TestCase):
     def test_mobile_forecast_content_and_startup(self):
         for status in ('TIMED', 'FINISHED', None):
@@ -46,6 +58,18 @@ class AppTests(unittest.TestCase):
                     self.assertIn('forecast-score', markup)
                 elif status == 'FINISHED':
                     self.assertIn('class="score">3:2', markup)
+
+    def test_la_liga_opens_at_nearest_future_round(self):
+        test = AppTest.from_string('from test_app import render_round_sample\nrender_round_sample()')
+        test.run()
+        self.assertEqual([select.label for select in test.sidebar.selectbox], ['Liga'])
+        self.assertFalse(test.sidebar.text_input)
+        self.assertFalse(test.sidebar.button)
+        next(select for select in test.selectbox if select.label == 'Kolejka').set_value(8).run()
+        test.sidebar.selectbox[0].set_value('La Liga').run()
+        self.assertFalse(test.exception)
+        self.assertEqual(next(select for select in test.selectbox if select.label == 'Kolejka').value, 16)
+        self.assertTrue(any('Zipybets · La Liga' in item.value for item in test.markdown))
 
     def test_rescheduled_fixture_and_missing_date(self):
         current = sample_games()

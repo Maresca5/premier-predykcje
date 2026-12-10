@@ -4,6 +4,9 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Domyślna kolejka wynika z daty najbliższego przyszłego meczu. Archiwalne wpisy z nadal aktywnym statusem nie cofają terminarza.
+- Zmieniono nagłówek na Zipybets, uproszczono panel boczny do wyboru ligi i zmniejszono typografię prawdopodobieństw rozstrzygnięcia.
+
 - Zmierzono jakość prognoz w pięciu ligach i dwóch sezonach. Dodano powtarzalną walidację, rozkład o większej zmienności dla rożnych i testy startu Streamlit.
 - Zastąpiono tabelę podsumowania prognoz kartami dopasowującymi się do szerokości ekranu. Poprawiono obsługę przełożonych spotkań, brakujących dat oraz wyboru ręcznego przy terminarzu bez numerów kolejek.
 

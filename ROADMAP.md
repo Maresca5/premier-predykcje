@@ -1,4 +1,4 @@
-# Plan rozwoju Football Analytics
+# Plan rozwoju Zipybets
 
 Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na telefonie. Rożne i żółte kartki mają pierwszeństwo, gole i wyniki uzupełniają analizę.
 
