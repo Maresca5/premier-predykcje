@@ -1,0 +1,12 @@
+# Historia zmian
+
+Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
+
+## 2026-12-10
+
+- Dodano instrukcje dla Codexa, plan rozwoju i historię zmian. Plan obejmuje przegląd jakości danych, porównanie modeli i dopracowanie interfejsu na telefonie.
+- Poprawiono start aplikacji Streamlit po zgłoszeniu błędu importu, przenosząc kod prognoz do `app.py` (`9ffc7ac`).
+- Zwiększono czytelność wykresów goli, rożnych i kartek. Poziome słupki pokazują prognozę meczu, znaczniki model ligowy, a nad wykresem znajduje się skrót trzech najbardziej prawdopodobnych wartości (`cd9e695`).
+- Przywrócono elementy starszego modelu wyniku w adaptacji Dixon–Colesa. Prognoza wykorzystuje formę, grę u siebie i na wyjeździe oraz dostępne strzały celne (`0135fe9`).
+- Dodano prognozę dokładnego wyniku do karty zaplanowanego meczu i wysunięto zakładkę prognoz przed statystyki historyczne (`cada229`).
+- Dodano prognozy przedmeczowe rożnych, żółtych kartek i goli, szanse wygranej i remisu, porównanie z modelem ligi oraz ręczny wybór pary przy braku terminarza (`9b87522`).

@@ -1,0 +1,29 @@
+# Plan rozwoju Football Analytics
+
+Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na telefonie. Rożne i żółte kartki mają pierwszeństwo, gole i wyniki uzupełniają analizę.
+
+## Stan obecny
+
+- Karta zaplanowanego meczu pokazuje wskazany dokładny wynik i jego prawdopodobieństwo. Szczegóły obejmują prognozy, statystyki historyczne i H2H.
+- Gole korzystają z adaptacji Dixon–Colesa, z formą i strzałami celnymi, gdy są dostępne. Liczby rożnych i żółtych kartek są modelowane rozkładem Poissona na podstawie danych ligowych i drużynowych.
+- Porównanie 246 meczów Premier League wykazało zmianę częstości wskazania 1:1 z 189 do 47. Ten pomiar opisuje różnorodność wskazań. Trafność i kalibracja obu wersji pozostają do oceny.
+
+## 1. Przegląd danych i pomiar jakości
+
+- [ ] Sprawdź, w których ligach i sezonach dostępne są kompletne gole, rożne, kartki i strzały celne. Zmierz też udział spotkań, dla których można wyświetlić prognozę.
+- [ ] Zweryfikuj dopasowanie klubów z obu źródeł oraz zachowanie po przełożeniu meczu, przy nowej drużynie i po awarii pobierania danych.
+- [ ] Przygotuj powtarzalne porównanie chronologiczne. Dla każdego meczu używaj tylko wcześniejszych danych. Zestaw obecny model z podstawą ligową na wspólnej próbie.
+- [ ] Zapisz wyniki osobno dla rożnych, kartek i goli. Dla liczby zdarzeń raportuj błąd oczekiwanej liczby oraz jakość rozkładu; dla wyniku domu, remisu i wyjazdu użyj log loss lub Brier score i sprawdź kalibrację. Raport z walidacji pozostaje narzędziem deweloperskim.
+
+## 2. Ulepszanie modelu na podstawie pomiarów
+
+- [ ] Dla rożnych i kartek zmierz, czy Poisson odtwarza częstość skrajnych wartości. Gdy wariancja systematycznie przekracza średnią, porównaj model ujemny dwumianowy na tej samej próbie.
+- [ ] Przetestuj wpływ formy, wagi starszych meczów i sposobu przybliżania estymat drużyny do średniej ligowej w małych próbach.
+- [ ] Dla goli porównaj Dixon–Colesa z prostszą bazą ligową oraz zmierz osobno wpływ strzałów celnych i dostępność tej statystyki.
+- [ ] Zmieniaj model produkcyjny po weryfikacji na okresie testowym oddzielonym od okresu doboru parametrów. Przy rozbieżnych wynikach między ligami udokumentuj kompromis.
+
+## 3. Interfejs i stabilność
+
+- [ ] Przejrzyj kartę meczu i wykresy na wąskim ekranie oraz w jasnym i ciemnym motywie. Ułatw odczyt najważniejszych prawdopodobieństw z poziomu pierwszego widoku.
+- [ ] Ujednolić komunikaty o brakujących danych. W prognozie podawaj liczbę spotkań i okres danych, a w historii czytelnie oznaczaj zaobserwowane wartości.
+- [ ] Utrwal test startu aplikacji i test widoku bez klucza API. Po zmianach wdrożeniowych sprawdź wersję uruchomioną w Streamlit, gdy można otworzyć panel.
