@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Karta nadchodzącego meczu pokazuje dostępne kursy 1X2 z tego samego odczytu co szczegóły. Odświeżono jasny motyw kart.
+
 - Karty i grupowanie dni używają czasu Warszawy. Rozróżniono wynik końcowy, typ modelu i szansę na wygraną. Prognozy zdarzeń poprzedzają kursy.
 
 - Poprawiono logo Eredivisie, dodano progi 9 i 11 rożnych oraz suwak łącznej liczby goli od 1 do 5.

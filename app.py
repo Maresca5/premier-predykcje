@@ -54,8 +54,8 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
 .date-bar { background:var(--card-bg);border-radius:6px;padding:5px 10px;color:var(--card-muted);font-weight:600;font-size:.82em;margin:12px 0 4px; }
-.hero { background:linear-gradient(115deg,rgba(40,134,107,.13),var(--card-bg));padding:24px; }
-.match-card { padding:18px;border:1px solid var(--card-border);border-top:2px solid #36b986; }
+.hero { background:var(--card-bg);padding:24px; }
+.match-card { padding:18px;border:1px solid var(--card-border); }
 .club img { width:42px;height:42px; }
 .score { font-size:1.55em; }
 .compare { background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;padding:12px 16px;margin:6px 0; }
@@ -121,6 +121,17 @@ h1,h2,h3 { letter-spacing: -.025em; }
 [data-testid='stMetric'] { border:1px solid var(--card-border);border-radius:10px;padding:12px; }
 [data-testid='stExpander'] details { border-color:var(--card-border);border-radius:8px; }
 [data-testid='stTabs'] button[aria-selected='true'] { font-weight:750; }
+.stApp { background-color:light-dark(#f5f6f5,var(--st-background-color,#0e1117));
+ color:light-dark(#2e3432,var(--st-text-color,#fafafa));
+ --card-bg:light-dark(white,color-mix(in srgb,currentColor 5%,transparent));
+ --card-border:light-dark(#dce1de,color-mix(in srgb,currentColor 20%,transparent));
+ --ui-green:light-dark(#17634c,#84c6af); }
+.form-badge { filter:saturate(.65); }
+.stApp [role="tab"][aria-selected="true"], .stApp details[open] > summary { color:var(--ui-green); }
+.stApp [data-baseweb="tab-highlight"] { background:var(--ui-green); }
+.card-odds { display:grid; grid-template-columns:auto repeat(3,minmax(0,1fr)); gap:5px;
+ align-items:center; font-size:.76rem; margin-top:9px; color:var(--card-muted); }
+.card-odds span { text-align:center; padding:3px 0; border:1px solid var(--card-border); border-radius:5px; font-variant-numeric:tabular-nums; }
 </style>
 """
 
@@ -988,7 +999,7 @@ def render_market_odds(row, forecasts, code):
             if (match_name([api_h, oa.map_api_to_model(api_h)], roster) == h
                     and match_name([api_a, oa.map_api_to_model(api_a)], roster) == a):
                 matched[(api_h, api_a)] = odds
-        odds = oa.znajdz_kursy(h, a, matched) if len(matched) == 1 else None
+        odds = next(iter(matched.values())) if len(matched) == 1 else None
         if not odds:
             st.info('Brak jednoznacznie dopasowanych kursów dla tego spotkania i terminu.')
             return
@@ -1029,7 +1040,7 @@ def render_market_odds(row, forecasts, code):
                 f' · Marża: {(raw.sum()-1):.1%}.</p><p>Implikowane z marżą: {raw_text}.</p>'
                 '<p>Rynek = prawdopodobieństwo bez marży. Edge = model − rynek (pp). '
                 'EV = model × kurs − 1.</p></details></div>', unsafe_allow_html=True)
-    return True
+    return tuple(prices)
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -1055,13 +1066,7 @@ def render_match(row, current, history, standings, tau, code):
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
               'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie'}.get(row.Status, row.Status or '—')
-    st.markdown(f'<div class="match-card"><div class="match-line">'
-                f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
-                f'{score}'
-                f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
-                f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
-                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
-                unsafe_allow_html=True)
+    card = st.empty()
     if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
         if row.Unmapped:
             st.caption('Sprawdź mapowanie nazw drużyn: ' + ', '.join(row.Unmapped))
@@ -1074,9 +1079,21 @@ def render_match(row, current, history, standings, tau, code):
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
                 render_match_summary(forecasts, before, h, a)
             forecast_panel = st.container()
-            market_visible = render_market_odds(row, forecasts, code)
+            prices = render_market_odds(row, forecasts, code)
             with forecast_panel:
-                render_match_forecast(forecasts, h, a, row.Data, market_visible=market_visible)
+                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices))
+            compact_odds = ''
+            if prices:
+                fields = ''.join(f'<span>{label}　{price:.2f}</span>'.replace('.', ',')
+                                 for label, price in zip(('1', 'X', '2'), prices))
+                compact_odds = f'<div class="card-odds">Kursy 1X2{fields}</div>'
+            card.markdown(f'<div class="match-card"><div class="match-line">'
+                        f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
+                        f'{score}'
+                        f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
+                        f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
+                        f'{compact_odds}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                        unsafe_allow_html=True)
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
             if row.Status == 'FINISHED' and not actual.empty:

@@ -67,6 +67,26 @@ class AppTests(unittest.TestCase):
         for utc, local in [('2026-06-01 22:00', '02 00:00 CEST'), ('2026-12-01 22:00', '01 23:00 CET')]:
             self.assertEqual(app.warsaw_time(pd.Timestamp(utc)).strftime('%d %H:%M %Z'), local)
 
+    def test_odds_cards_share_league_fetch_and_require_matching_fixture(self):
+        kickoff = (pd.Timestamp.today().normalize() + pd.Timedelta(days=2)).isoformat() + 'Z'
+        first = fixture(kickoff=kickoff)
+        reverse = {**first, 'id': 43, 'homeTeam': first['awayTeam'], 'awayTeam': first['homeTeam']}
+        quote = {'commence_ts': kickoff, 'odds_h': 1.91, 'odds_d': 3.27, 'odds_a': 4.23}
+        app._market_fetch.clear()
+        with patch.dict(app.os.environ, {'ODDS_API_KEY': 'fixture-only'}), \
+                patch('odds_api.fetch_odds', return_value={'ok': True}) as fetch, \
+                patch('odds_api.get_cached_odds', return_value={('Alpha', 'Beta'): quote}), \
+                patch.object(app, 'load_results', return_value=(sample_games(), '')), \
+                patch.object(app, 'load_fixtures', return_value=([first, reverse], '')):
+            test = AppTest.from_string('import app; app.main()').run(timeout=30)
+            self.assertFalse(test.exception)
+            cards = [m.value for m in test.markdown if m.value.startswith('<div class="match-card"><div class="match-line">')]
+            self.assertEqual(len(cards), 2)
+            self.assertIn('1,91', cards[0])
+            self.assertNotIn('Kursy 1X2', cards[1])
+            fetch.assert_called_once()
+        app._market_fetch.clear()
+
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():
