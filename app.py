@@ -8,9 +8,12 @@ from io import StringIO
 
 import numpy as np
 import pandas as pd
+import plotly.express as px
 import requests
 import streamlit as st
 from scipy.stats import poisson
+
+from match_forecast import forecast_counts, goal_outcomes, leading_scores
 
 
 LIGI = {
@@ -530,6 +533,47 @@ def render_score_review(df, row):
     right.metric('Średnia goli gości',f'{df.FTAG.mean():.2f}')
 
 
+def render_match_forecast(history, home, away, kickoff, tau):
+    st.caption('Model Poissona uwzględnia mecze sprzed daty spotkania, formę u siebie i na wyjeździe '
+               'oraz średnie ligowe. Im mniej danych drużyny, tym większy wpływ średniej ligowej.')
+    metrics = [
+        ('Rzuty rożne', ('HC', 'AC'), 16),
+        ('Żółte kartki', ('HY', 'AY'), 10),
+        ('Gole', ('FTHG', 'FTAG'), 8),
+    ]
+    for label, fields, tail in metrics:
+        st.markdown(f'**{label}**')
+        estimate = forecast_counts(history, home, away, kickoff, tau, fields)
+        if estimate is None:
+            st.caption('Za mało danych. Model wymaga 20 meczów ligowych z tą statystyką '
+                       'i wcześniejszego meczu każdej drużyny w odpowiedniej roli.')
+            continue
+        home_rate, away_rate, home_n, away_n, league_home, league_away = estimate
+        cols = st.columns(3)
+        for col, name, rate in zip(cols, [home, away, 'Łącznie'], [home_rate, away_rate, home_rate + away_rate]):
+            col.metric(name, f'{rate:.2f}')
+        st.caption(f'Oczekiwane liczby zdarzeń. Próba drużyn: {home_n} meczów u siebie, {away_n} na wyjeździe.')
+        if label == 'Gole':
+            probabilities = goal_outcomes(home_rate, away_rate)
+            cols = st.columns(3)
+            for col, name, probability in zip(cols, ['Wygrana gospodarzy', 'Remis', 'Wygrana gości'], probabilities):
+                col.metric(name, f'{probability:.1%}')
+            scores = leading_scores(home_rate, away_rate)
+            st.caption('Najbardziej prawdopodobne wyniki: ' +
+                       ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores))
+        total = home_rate + away_rate
+        counts = [str(n).zfill(2) for n in range(tail)] + [f'{tail}+']
+        distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
+        for series, rate in [('Model meczu (%)', total), ('Model ligowy (%)', league_home + league_away)]:
+            distribution[series] = 100 * np.append(poisson.pmf(np.arange(tail), rate),
+                                                   poisson.sf(tail - 1, rate))
+        chart = px.bar(distribution.reset_index(), x='Liczba zdarzeń',
+                       y=list(distribution.columns), barmode='group',
+                       labels={'value': 'Prawdopodobieństwo (%)', 'variable': 'Model'})
+        st.plotly_chart(chart, use_container_width=True,
+                        key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
+
+
 def render_match(row, current, history, standings, tau):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
@@ -587,7 +631,9 @@ def render_match(row, current, history, standings, tau):
             st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
             render_history_charts(before,h,a)
         with model:
-            render_score_review(before,row)
+            render_match_forecast(history, h, a, row.Data, tau)
+            if row.Status == 'FINISHED':
+                render_score_review(before, row)
 
 
 def render_round(schedule, current, history, standings, tau):
@@ -649,7 +695,7 @@ def main():
         return
     st.caption(f'Ostatni wynik w bazie: {current.Date.max():%d.%m.%Y}')
     standings = table(current, roster)
-    h2h_count = st.sidebar.selectbox('Historia H2H (sezony)', [1,2,3,4], index=3)
+    h2h_count = st.sidebar.selectbox('Historia H2H i modelu (sezony)', [1,2,3,4], index=3)
     history = [current]
     for old_year in range(year-1, year-h2h_count, -1):
         old, err = load_results(code, old_year)
@@ -661,6 +707,13 @@ def main():
     matches_tab, overview, teams, h2h, model = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H','📉 Model historyczny'])
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau)
+        if schedule.empty and len(roster) >= 2:
+            st.subheader('Prognoza dla wybranej pary')
+            left, right = st.columns(2)
+            home = left.selectbox('Gospodarze', roster)
+            away = right.selectbox('Goście', [team for team in roster if team != home])
+            kickoff = st.date_input('Data spotkania', value=date.today(), min_value=date.today())
+            render_match_forecast(all_games, home, away, pd.Timestamp(kickoff), tau)
     with overview:
         render_standings(standings, ids)
     with teams:
