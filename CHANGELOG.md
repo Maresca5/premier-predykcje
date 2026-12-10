@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Dodano zakres łącznej liczby goli z modelu Dixon–Colesa. Na głównej karcie ikony oznaczają zakresy rożnych, żółtych kartek i goli.
+
 - Dodano typowe zakresy łącznej liczby rożnych i żółtych kartek na kartach zaplanowanych meczów oraz zmierzono ich pokrycie na historycznych kolejkach.
 - Przy rozkładach rożnych i kartek pokazano okres danych, liczebność próby oraz średnią ligową.
 

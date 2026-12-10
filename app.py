@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
-from scipy.stats import nbinom, poisson
+from scipy.stats import nbinom, poisson, rv_discrete
 
 LIGI = {
     'Premier League': ('E0', 2021, 30),
@@ -46,10 +46,12 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .score small { display:block;color:var(--card-muted);font-size:.46em;font-weight:600; }
 .score.forecast-score { color:var(--card-text);border-bottom:2px solid #36b986; }
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
-.range-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px; }
-.range-chip { border:1px solid var(--card-border);border-radius:8px;padding:7px 9px;color:var(--card-text); }
+.range-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px; }
+.range-chip { border:1px solid var(--card-border);border-radius:8px;padding:6px 4px;color:var(--card-text);text-align:center; }
+.range-value { display:flex;align-items:center;justify-content:center;gap:4px;line-height:1.2; }
+.range-icon { font-size:.92rem; }
+.range-chip strong { font-size:.95rem; }
 .range-chip small { display:block;color:var(--card-muted);font-size:.73rem; }
-.range-chip strong { display:block;font-size:.95rem; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
@@ -670,6 +672,12 @@ def score_matrix(home_rate, away_rate):
     return matrix / matrix.sum()
 
 
+def goal_total_distribution(matrix):
+    indices = np.indices(matrix.shape).sum(axis=0).ravel()
+    probabilities = np.bincount(indices, weights=matrix.ravel())
+    return rv_discrete(values=(np.arange(len(probabilities)), probabilities))
+
+
 def goal_outcomes(matrix):
     return float(np.tril(matrix, -1).sum()), float(np.trace(matrix)), float(np.triu(matrix, 1).sum())
 
@@ -731,19 +739,28 @@ def forecast_distribution_chart(distribution):
     return chart
 
 
+def format_count_span(lower, upper):
+    return str(lower) if lower == upper else f'{lower}–{upper}'
+
+
 def format_typical_range(model):
     lower, upper, probability = typical_count_range(model)
-    label = str(lower) if lower == upper else f'{lower}–{upper}'
-    return f'{label} · {probability:.1%}'
+    return f'{format_count_span(lower, upper)} · {probability:.1%}'
 
 
 def match_range_summary(forecasts):
     chips = []
-    for label in ('Rzuty rożne', 'Żółte kartki'):
+    for label, icon in (('Rzuty rożne', '🚩'), ('Żółte kartki', '🟨'), ('Gole', '⚽')):
         estimate = forecasts[label]
-        if estimate is not None:
-            value = format_typical_range(forecast_count_model(label, estimate))
-            chips.append(f'<div class="range-chip"><small>{label} łącznie</small><strong>{value}</strong></div>')
+        if estimate is None:
+            continue
+        model = (goal_total_distribution(score_matrix(*estimate[:2])) if label == 'Gole'
+                 else forecast_count_model(label, estimate))
+        lower, upper, probability = typical_count_range(model)
+        name = f'{label} łącznie'
+        chips.append(f'<div class="range-chip" title="{name}">'
+                     f'<div class="range-value"><span class="range-icon" role="img" aria-label="{name}">{icon}</span>'
+                     f'<strong>{format_count_span(lower, upper)}</strong></div><small>{probability:.1%}</small></div>')
     if not chips:
         return ''
     return '<div class="range-grid" aria-label="Typowe zakresy według modelu">' + ''.join(chips) + '</div>'
@@ -781,21 +798,15 @@ def render_match_forecast(forecasts, home, away, kickoff):
                 st.caption('Za mało danych. Potrzeba 20 meczów ligowych z tą statystyką '
                            'i wcześniejszego meczu każdej drużyny w odpowiedniej roli.')
                 continue
-            home_rate, away_rate, home_n, away_n, league_home, league_away = estimate[:6]
+            home_n, away_n, league_home, league_away = estimate[2:6]
             counts = [str(n) for n in range(tail)] + [f'{tail}+']
             distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
-            for series, rate in [('Model meczu', home_rate + away_rate), ('Model ligowy', league_home + league_away)]:
-                if label == 'Gole' and series == 'Model meczu':
-                    indices = np.indices(matrix.shape).sum(axis=0).ravel()
-                    totals = np.bincount(indices, weights=matrix.ravel())
-                    distribution[series] = 100 * np.append(totals[:tail], totals[tail:].sum())
-                else:
-                    model = (forecast_count_model(label, estimate) if series == 'Model meczu'
-                             else count_distribution(rate))
-                    distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
-            if label != 'Gole':
-                model = forecast_count_model(label, estimate)
-                st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(model)}**')
+            match_model = (goal_total_distribution(matrix) if label == 'Gole'
+                           else forecast_count_model(label, estimate))
+            league_model = count_distribution(league_home + league_away)
+            for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
+                distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
+            st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(match_model)}**')
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))

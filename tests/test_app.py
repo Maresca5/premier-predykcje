@@ -58,6 +58,8 @@ class AppTests(unittest.TestCase):
                     self.assertIn('forecast-score', markup)
                     self.assertIn('Rzuty rożne łącznie', markup)
                     self.assertIn('Żółte kartki łącznie', markup)
+                    self.assertIn('Gole łącznie', markup)
+                    self.assertTrue(all(icon in markup for icon in ('🚩', '🟨', '⚽')))
                 elif status == 'FINISHED':
                     self.assertIn('class="score">3:2', markup)
                     self.assertNotIn('range-chip', markup)
@@ -116,6 +118,14 @@ class AppTests(unittest.TestCase):
                 self.assertGreaterEqual(chance, 0.70 - 1e-12)
                 self.assertAlmostEqual(chance, sum(model.pmf(range(lower, upper + 1))))
                 self.assertIn(f'{chance:.1%}', app.format_typical_range(model))
+
+    def test_goal_range_uses_joint_score_probabilities(self):
+        matrix = app.score_matrix(1.7, 0.9)
+        model = app.goal_total_distribution(matrix)
+        lower, upper, probability = app.typical_count_range(model)
+        totals = np.indices(matrix.shape).sum(axis=0)
+        self.assertAlmostEqual(probability, matrix[(lower <= totals) & (totals <= upper)].sum())
+        self.assertAlmostEqual(float(model.pmf(np.arange(8)).sum() + model.sf(7)), 1.0)
 
     def test_provider_without_key_or_network(self):
         with patch.object(app.requests, 'get', side_effect=app.requests.ConnectionError('offline')) as get:
