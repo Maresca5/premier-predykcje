@@ -788,7 +788,7 @@ def format_typical_range(model):
     return f'{format_count_span(lower, upper)} · {probability:.1%}'
 
 
-COUNT_THRESHOLDS = {'Rzuty rożne': (8, 10, 12), 'Żółte kartki': (3, 4, 5)}
+COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
 def render_match_forecast(forecasts, home, away, kickoff):
@@ -832,13 +832,13 @@ def render_match_forecast(forecasts, home, away, kickoff):
             for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
                 distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
             st.markdown(f'**Typowy zakres łącznie według modelu: {format_typical_range(match_model)}**')
-            if label in COUNT_THRESHOLDS:
-                threshold = st.select_slider(
-                    f'{label} łącznie · co najmniej', options=COUNT_THRESHOLDS[label],
-                    value=COUNT_THRESHOLDS[label][1],
-                    key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
-                chance = match_model.sf(threshold - 1)
-                st.metric(f'Szansa według modelu na {threshold} lub więcej', f'{chance:.1%}'.replace('.', ','))
+            options = COUNT_THRESHOLDS[label]
+            threshold = st.select_slider(
+                f'{label} łącznie · co najmniej', options=options,
+                value=options[len(options) // 2],
+                key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
+            chance = match_model.sf(threshold - 1)
+            st.metric(f'Szansa według modelu na {threshold} lub więcej', f'{chance:.1%}'.replace('.', ','))
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
@@ -989,7 +989,9 @@ def main():
     else:
         overrides = {}
     current, schedule, roster, missing = merge_fixtures(current, matches, overrides)
-    st.markdown(f'<div class="hero"><img src="https://crests.football-data.org/{LEAGUE_ICONS[code]}.png" alt="">'
+    logo = ("https://a.espncdn.com/i/leaguelogos/soccer/500/11.png" if code == "N1"
+            else f"https://crests.football-data.org/{LEAGUE_ICONS[code]}.png")
+    st.markdown(f'<div class="hero"><img src="{logo}" alt="">'
                 f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
