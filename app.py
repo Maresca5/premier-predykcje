@@ -8,7 +8,7 @@ from io import StringIO
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import requests
 import streamlit as st
 from scipy.stats import poisson
@@ -549,6 +549,35 @@ def match_forecasts(history, home, away, kickoff, tau):
             for label, fields, _ in FORECAST_METRICS}
 
 
+def forecast_distribution_chart(distribution):
+    counts = distribution.index.tolist()
+    match = distribution['Model meczu']
+    league = distribution['Model ligowy']
+    chart = go.Figure([
+        go.Bar(
+            name='Model meczu', x=match, y=counts, orientation='h',
+            marker_color='#269d86', width=0.56,
+            text=[f'{p:.1f}%' if p >= 0.1 else '' for p in match],
+            textposition='outside', cliponaxis=False,
+            hovertemplate='%{y} · Model meczu: %{x:.2f}%<extra></extra>',
+        ),
+        go.Scatter(
+            name='Model ligowy', x=league, y=counts, mode='markers',
+            marker=dict(symbol='diamond', size=9, color='#f4a641', line=dict(width=1, color='#754100')),
+            hovertemplate='%{y} · Model ligowy: %{x:.2f}%<extra></extra>',
+        ),
+    ])
+    chart.update_xaxes(title='Prawdopodobieństwo', ticksuffix='%',
+                       range=[0, min(115, distribution.to_numpy().max() * 1.28)],
+                       gridcolor='rgba(128, 128, 128, 0.20)', fixedrange=True)
+    chart.update_yaxes(title='Liczba zdarzeń', type='category', categoryorder='array',
+                       categoryarray=counts, autorange='reversed', fixedrange=True)
+    chart.update_layout(height=max(340, 24 * len(counts) + 115), margin=dict(l=12, r=28, t=48, b=55),
+                        legend=dict(orientation='h', x=0, y=1.02, yanchor='bottom'),
+                        hovermode='closest')
+    return chart
+
+
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
     summary = []
@@ -588,12 +617,11 @@ def render_match_forecast(forecasts, home, away, kickoff):
                 else:
                     distribution[series] = 100 * np.append(poisson.pmf(np.arange(tail), rate),
                                                            poisson.sf(tail - 1, rate))
-            chart = px.bar(distribution.reset_index(), x='Liczba zdarzeń',
-                           y=list(distribution.columns), barmode='group',
-                           labels={'value': 'Prawdopodobieństwo (%)', 'variable': 'Model'})
-            chart.update_xaxes(type='category', categoryorder='array', categoryarray=counts)
-            chart.update_layout(height=280, legend=dict(orientation='h', y=1.02), margin=dict(t=30, b=30))
-            st.plotly_chart(chart, use_container_width=True,
+            leaders = distribution['Model meczu'].nlargest(3)
+            st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
+                       ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
+            st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
+                            config={'displayModeBar': False},
                             key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
             st.caption(f'Dane sprzed meczu: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe.')
 
