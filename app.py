@@ -46,12 +46,6 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .score small { display:block;color:var(--card-muted);font-size:.46em;font-weight:600; }
 .score.forecast-score { color:var(--card-text);border-bottom:2px solid #36b986; }
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
-.range-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px; }
-.range-chip { border:1px solid var(--card-border);border-radius:8px;padding:6px 4px;color:var(--card-text);text-align:center; }
-.range-value { display:flex;align-items:center;justify-content:center;gap:4px;line-height:1.2; }
-.range-icon { font-size:.92rem; }
-.range-chip strong { font-size:.95rem; }
-.range-chip small { display:block;color:var(--card-muted);font-size:.73rem; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
@@ -748,24 +742,6 @@ def format_typical_range(model):
     return f'{format_count_span(lower, upper)} · {probability:.1%}'
 
 
-def match_range_summary(forecasts):
-    chips = []
-    for label, icon in (('Rzuty rożne', '🚩'), ('Żółte kartki', '🟨'), ('Gole', '⚽')):
-        estimate = forecasts[label]
-        if estimate is None:
-            continue
-        model = (goal_total_distribution(score_matrix(*estimate[:2])) if label == 'Gole'
-                 else forecast_count_model(label, estimate))
-        lower, upper, probability = typical_count_range(model)
-        name = f'{label} łącznie'
-        chips.append(f'<div class="range-chip" title="{name}">'
-                     f'<div class="range-value"><span class="range-icon" role="img" aria-label="{name}">{icon}</span>'
-                     f'<strong>{format_count_span(lower, upper)}</strong></div><small>{probability:.1%}</small></div>')
-    if not chips:
-        return ''
-    return '<div class="range-grid" aria-label="Typowe zakresy według modelu">' + ''.join(chips) + '</div>'
-
-
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
     tiles = []
@@ -842,8 +818,7 @@ def render_match(row, current, history, standings, tau):
                 f'{score}'
                 f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
                 f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
-                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div>'
-                f'{match_range_summary(forecasts) if row.Status in ("SCHEDULED", "TIMED") else ""}</div>',
+                f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                 unsafe_allow_html=True)
     with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(

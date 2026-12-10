@@ -56,13 +56,10 @@ class AppTests(unittest.TestCase):
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
                     self.assertIn('forecast-score', markup)
-                    self.assertIn('Rzuty rożne łącznie', markup)
-                    self.assertIn('Żółte kartki łącznie', markup)
-                    self.assertIn('Gole łącznie', markup)
-                    self.assertTrue(all(icon in markup for icon in ('🚩', '🟨', '⚽')))
                 elif status == 'FINISHED':
                     self.assertIn('class="score">3:2', markup)
-                    self.assertNotIn('range-chip', markup)
+                self.assertNotIn('range-chip', markup)
+                self.assertEqual(markup.count('Typowy zakres łącznie według modelu'), 3)
                 self.assertTrue(any('Okres danych ligowych' in caption.value for caption in test.caption))
 
     def test_la_liga_opens_at_nearest_future_round(self):

@@ -27,6 +27,6 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 ## 3. Interfejs i stabilność
 
 - [x] Przejrzyj kartę meczu i wykresy na wąskim ekranie oraz w jasnym i ciemnym motywie. Ułatw odczyt najważniejszych prawdopodobieństw z poziomu pierwszego widoku.
-- [x] Pokaż typowe zakresy na kartach meczów oraz liczebność próby, okres danych i średnią ligową w szczegółach rożnych i kartek.
+- [x] Pokaż typowe zakresy w szczegółach prognozy oraz liczebność próby, okres danych i średnią ligową przy rożnych i kartkach.
 - [ ] Ujednolić komunikaty o brakujących danych i czytelnie oznaczać zaobserwowane wartości w historii.
 - [x] Utrwal test startu aplikacji i test widoku bez klucza API. Po zmianach wdrożeniowych sprawdź wersję uruchomioną w Streamlit, gdy można otworzyć panel.
