@@ -855,7 +855,95 @@ def render_match_forecast(forecasts, home, away, kickoff):
             st.caption(context)
 
 
-def render_match(row, current, history, standings, tau):
+def render_market_odds(row, forecasts, code):
+    """Kursy przedmeczowe 1X2 z istniejącego klienta The Odds API."""
+    st.markdown('**Market Odds · The Odds API (1X2)**')
+    if row.Status not in ('SCHEDULED', 'TIMED') or row.Data <= pd.Timestamp.now(tz='UTC').tz_localize(None):
+        st.caption('Kursy przedmeczowe dostępne tylko dla nadchodzących spotkań.')
+        return
+    try:
+        import odds_api as oa
+    except ImportError:
+        st.warning('Brak modułu odds_api.py.')
+        return
+    if code not in oa.SPORT_KEYS:
+        st.info('Ta liga nie jest obsługiwana przez obecny moduł kursów.')
+        return
+    try:
+        secret = st.secrets.get('ODDS_API_KEY', '')
+    except Exception:
+        secret = ''
+    key = str(secret or os.getenv('ODDS_API_KEY', '') or st.session_state.get('ODDS_API_KEY', '')).strip()
+    if not key:
+        st.warning('Brak klucza ODDS_API_KEY w konfiguracji aplikacji.')
+        return
+    db = 'predykcje.db'
+    force = st.button('Odśwież kursy z API', key=f'odds_{code}_{row.HomeID}_{row.AwayID}_{row.Data.isoformat()}')
+    try:
+        # Jedno pobranie na ligę zgodnie z polityką cache istniejącego klienta.
+        # Zapamiętanie wyniku w obrębie rerunu zapobiega wielokrotnym próbom przy błędzie.
+        if force:
+            _market_fetch.clear()
+            result = oa.fetch_odds(code, db, key, force=True)
+        else:
+            result = _market_fetch(code, db, key)
+        if not result.get('ok'):
+            st.error('The Odds API: ' + str(result.get('error', 'Błąd pobierania')).replace(key, '[ukryto]'))
+            return
+        cached = oa.get_cached_odds(code, db)
+        h, a = row.Gospodarz, row.Gość
+        roster = [h, a]
+        matched = {}
+        for (api_h, api_a), odds in cached.items():
+            kickoff = pd.to_datetime(odds.get('commence_ts'), utc=True, errors='coerce')
+            if pd.isna(kickoff) or abs(kickoff.tz_convert(None) - row.Data) > pd.Timedelta(hours=3):
+                continue
+            if (match_name([api_h, oa.map_api_to_model(api_h)], roster) == h
+                    and match_name([api_a, oa.map_api_to_model(api_a)], roster) == a):
+                matched[(api_h, api_a)] = odds
+        odds = oa.znajdz_kursy(h, a, matched) if len(matched) == 1 else None
+        if not odds:
+            st.info('Brak jednoznacznie dopasowanych kursów dla tego spotkania i terminu.')
+            return
+        prices = np.asarray([odds['odds_h'], odds['odds_d'], odds['odds_a']], dtype=float)
+        if not np.isfinite(prices).all() or (prices <= 1).any():
+            st.warning('API zwróciło niekompletne lub nieprawidłowe kursy 1X2.')
+            return
+    except Exception:
+        st.error('Nie udało się odczytać kursów z API lub lokalnego cache.')
+        return
+    raw = 1 / prices
+    market = raw / raw.sum()
+    goals = forecasts.get('Gole')
+    probabilities = goal_outcomes(score_matrix(*goals[:2])) if goals else [None] * 3
+    tiles = []
+    for label, price, implied, fair, p in zip(('1 · Gospodarz', 'X · Remis', '2 · Gość'), prices, raw, market, probabilities):
+        comparison_html = '<small>Brak prognozy modelu</small>'
+        if p is not None:
+            edge = 100 * (p - fair)
+            ev = 100 * (p * price - 1)
+            edge_color = '#36b986' if edge > 0 else '#e05b55' if edge < 0 else 'inherit'
+            ev_color = '#36b986' if ev > 0 else '#e05b55' if ev < 0 else 'inherit'
+            comparison_html = (f'<small>Model: {p:.1%}</small>'
+                               f'<small style="color:{edge_color}">Edge: {edge:+.1f} pp</small>'
+                               f'<small style="color:{ev_color}">EV: {ev:+.1f}%</small>')
+        tiles.append(f'<div class="outcome"><small>{label}</small><strong>{price:.2f}</strong>'
+                     f'<small>Implikowane: {implied:.1%}</small><small>Bez marży: {fair:.1%}</small>'
+                     f'{comparison_html}</div>')
+    st.markdown('<div class="outcome-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
+    fetched = result.get('fetched_at') or result.get('cached_at') or 'nieznany'
+    st.caption(f"Źródło: The Odds API · Bukmacher: {odds.get('bookmaker', '—')} · "
+               f"Pobrano: {fetched} · {'cache' if result.get('from_cache') else 'API'} · "
+               f"Marża (overround): {(raw.sum()-1):.1%}. Edge = model − rynek bez marży; EV = model × kurs − 1.")
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _market_fetch(code, db, key, force=False):
+    import odds_api as oa
+    return oa.fetch_odds(code, db, key, force=force)
+
+
+def render_match(row, current, history, standings, tau, code):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
     before = current[current.Date < row.Data.normalize()]
@@ -887,6 +975,7 @@ def render_match(row, current, history, standings, tau):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])
         with forecast:
+            render_market_odds(row, forecasts, code)
             render_match_forecast(forecasts, h, a, row.Data)
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
@@ -961,7 +1050,7 @@ def render_round(schedule, current, history, standings, tau, code, year):
     for day, group in games.groupby(games.Data.dt.date, sort=True):
         st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
         for row in group.itertuples(index=False):
-            render_match(row, current, history, standings, tau)
+            render_match(row, current, history, standings, tau, code)
 
 
 def main():
