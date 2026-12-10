@@ -13,7 +13,8 @@ import requests
 import streamlit as st
 from scipy.stats import poisson
 
-from match_forecast import forecast_counts, goal_outcomes, leading_scores
+from match_forecast import (forecast_counts, forecast_goals, goal_outcomes,
+                            leading_scores, representative_score, score_matrix)
 
 
 LIGI = {
@@ -543,7 +544,8 @@ FORECAST_METRICS = (
 
 
 def match_forecasts(history, home, away, kickoff, tau):
-    return {label: forecast_counts(history, home, away, kickoff, tau, fields)
+    return {label: (forecast_goals(history, home, away, kickoff, tau) if label == 'Gole'
+                    else forecast_counts(history, home, away, kickoff, tau, fields))
             for label, fields, _ in FORECAST_METRICS}
 
 
@@ -557,13 +559,16 @@ def render_match_forecast(forecasts, home, away, kickoff):
                  hide_index=True, use_container_width=True)
 
     if goals := forecasts['Gole']:
-        probabilities = goal_outcomes(*goals[:2])
+        matrix = score_matrix(*goals[:2])
+        probabilities = goal_outcomes(matrix)
         for col, name, probability in zip(st.columns(3),
                                           ['Wygrana gospodarzy', 'Remis', 'Wygrana gości'], probabilities):
             col.metric(name, f'{probability:.1%}')
-        scores = leading_scores(*goals[:2])
+        scores = leading_scores(matrix)
         st.caption('Najbardziej prawdopodobne wyniki: ' +
                    ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores))
+        st.caption('Model Dixon–Colesa. Gdy trzy najczęstsze wyniki mają podobne szanse, karta pokazuje '
+                   'wynik oparty na zaokrąglonej oczekiwanej liczbie goli obu drużyn.')
 
     for tab, (label, _, tail) in zip(st.tabs(list(forecasts)), FORECAST_METRICS):
         with tab:
@@ -576,8 +581,13 @@ def render_match_forecast(forecasts, home, away, kickoff):
             counts = [str(n) for n in range(tail)] + [f'{tail}+']
             distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
             for series, rate in [('Model meczu', home_rate + away_rate), ('Model ligowy', league_home + league_away)]:
-                distribution[series] = 100 * np.append(poisson.pmf(np.arange(tail), rate),
-                                                       poisson.sf(tail - 1, rate))
+                if label == 'Gole' and series == 'Model meczu':
+                    indices = np.indices(matrix.shape).sum(axis=0).ravel()
+                    totals = np.bincount(indices, weights=matrix.ravel())
+                    distribution[series] = 100 * np.append(totals[:tail], totals[tail:].sum())
+                else:
+                    distribution[series] = 100 * np.append(poisson.pmf(np.arange(tail), rate),
+                                                           poisson.sf(tail - 1, rate))
             chart = px.bar(distribution.reset_index(), x='Liczba zdarzeń',
                            y=list(distribution.columns), barmode='group',
                            labels={'value': 'Prawdopodobieństwo (%)', 'variable': 'Model'})
@@ -596,7 +606,8 @@ def render_match(row, current, history, standings, tau):
     forecasts = match_forecasts(history, h, a, row.Data, tau)
     score = f'<div class="score">{escape(row.Wynik)}</div>'
     if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
-        gh, ga, probability = leading_scores(*forecasts['Gole'][:2])[0]
+        rates = forecasts['Gole'][:2]
+        gh, ga, probability = representative_score(score_matrix(*rates), *rates)
         score = (f'<div class="score forecast-score">{gh}:{ga}'
                  f'<small>Prognoza · {probability:.1%}</small></div>')
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
