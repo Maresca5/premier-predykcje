@@ -1,0 +1,93 @@
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+import app
+
+
+def sample_games():
+    start = pd.Timestamp.today().normalize() - pd.Timedelta(days=45)
+    return pd.DataFrame({
+        'Date': pd.date_range(start, periods=32), 'HomeTeam': ['Alpha', 'Beta'] * 16,
+        'AwayTeam': ['Beta', 'Alpha'] * 16, 'FTHG': [3, 1] * 16, 'FTAG': [1, 1] * 16,
+        'HC': [7, 5] * 16, 'AC': [3, 4] * 16, 'HY': [1, 2] * 16, 'AY': [2, 3] * 16,
+    }).reindex(columns=app.COLS)
+
+
+def fixture(status='TIMED', kickoff='2026-09-10T12:00:00Z'):
+    return {'id': 42, 'homeTeam': {'id': 1, 'name': 'Alpha'},
+            'awayTeam': {'id': 2, 'name': 'Beta'}, 'matchday': 5, 'status': status, 'utcDate': kickoff}
+
+
+def render_sample(status):
+    kickoff = (pd.Timestamp.today().normalize() + pd.Timedelta(days=2)).isoformat() + 'Z'
+    fixtures = [fixture(status, kickoff)] if status else []
+    if status == 'FINISHED':
+        fixtures[0]['score'] = {'fullTime': {'home': 3, 'away': 2}}
+    with patch.object(app, 'load_results', return_value=(sample_games(), '')),             patch.object(app, 'load_fixtures', return_value=(fixtures, '')):
+        app.main()
+
+
+class AppTests(unittest.TestCase):
+    def test_mobile_forecast_content_and_startup(self):
+        for status in ('TIMED', 'FINISHED', None):
+            with self.subTest(status=status):
+                test = AppTest.from_string(
+                    f'from test_app import render_sample\nrender_sample({status!r})'
+                ).run(timeout=25)
+                self.assertFalse(test.exception)
+                self.assertEqual(len(test.get('plotly_chart')), 3)
+                markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
+                self.assertIn('forecast-grid', markup)
+                if status == 'TIMED':
+                    self.assertIn('forecast-score', markup)
+                elif status == 'FINISHED':
+                    self.assertIn('class="score">3:2', markup)
+
+    def test_rescheduled_fixture_and_missing_date(self):
+        current = sample_games()
+        broken = {**fixture(kickoff=None), 'id': 43}
+        _, schedule, _, _ = app.merge_fixtures(
+            current, [fixture('POSTPONED', '2026-09-01T12:00:00Z'), fixture(), broken]
+        )
+        self.assertEqual(len(schedule), 1)
+        self.assertEqual(schedule.iloc[0].Data, pd.Timestamp('2026-09-10 12:00'))
+
+    def test_missing_stats_differ_from_zero(self):
+        current = sample_games()
+        date = current.Date.max() + pd.Timedelta(days=1)
+        self.assertIsNone(app.forecast_counts(current.assign(HC=None), 'Alpha', 'Beta', date, 30, ('HC', 'AC')))
+        result = app.forecast_counts(current.assign(HC=0, AC=0), 'Alpha', 'Beta', date, 30, ('HC', 'AC'))
+        self.assertEqual(result[:2], (0, 0))
+
+    def test_corner_distribution_excludes_future_and_preserves_mean(self):
+        games = sample_games()
+        date = games.Date.max() + pd.Timedelta(days=1)
+        games.loc[games.index[::4], 'HC'] = 20
+        estimate = app.forecast_counts(games, 'Alpha', 'Beta', date, 30, ('HC', 'AC'))
+        future = games.iloc[[0]].assign(Date=date, HC=100, AC=100)
+        self.assertEqual(estimate, app.forecast_counts(
+            pd.concat([games, future], ignore_index=True), 'Alpha', 'Beta', date, 30, ('HC', 'AC')))
+        mean = sum(estimate[:2])
+        self.assertIsNotNone(estimate[6])
+        model = app.count_distribution(mean, estimate[6])
+        self.assertAlmostEqual(model.mean(), mean)
+        self.assertGreater(model.var(), mean)
+        self.assertAlmostEqual(float(np.sum(model.pmf(np.arange(16))) + model.sf(15)), 1.0)
+
+    def test_provider_without_key_or_network(self):
+        with patch.object(app.requests, 'get', side_effect=app.requests.ConnectionError('offline')) as get:
+            self.assertEqual(app.load_fixtures.__wrapped__(2021, 2026, '')[0], [])
+            get.assert_not_called()
+            self.assertEqual(app.load_fixtures.__wrapped__(2021, 2026, 'test-key')[0], [])
+            results, message = app.load_results.__wrapped__('E0', 2026)
+            self.assertTrue(results.empty)
+            self.assertTrue(message)
+            self.assertEqual(get.call_count, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

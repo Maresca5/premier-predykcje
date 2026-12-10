@@ -4,6 +4,9 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Zmierzono jakość prognoz w pięciu ligach i dwóch sezonach. Dodano powtarzalną walidację, rozkład o większej zmienności dla rożnych i testy startu Streamlit.
+- Zastąpiono tabelę podsumowania prognoz kartami dopasowującymi się do szerokości ekranu. Poprawiono obsługę przełożonych spotkań, brakujących dat oraz wyboru ręcznego przy terminarzu bez numerów kolejek.
+
 - Dodano instrukcje dla Codexa, plan rozwoju i historię zmian. Plan obejmuje przegląd jakości danych, porównanie modeli i dopracowanie interfejsu na telefonie.
 - Poprawiono start aplikacji Streamlit po zgłoszeniu błędu importu, przenosząc kod prognoz do `app.py` (`9ffc7ac`).
 - Zwiększono czytelność wykresów goli, rożnych i kartek. Poziome słupki pokazują prognozę meczu, znaczniki model ligowy, a nad wykresem znajduje się skrót trzech najbardziej prawdopodobnych wartości (`cd9e695`).

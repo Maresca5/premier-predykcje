@@ -1,0 +1,74 @@
+"""Chronological evaluation of sports forecasts against a weighted league baseline."""
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import poisson
+
+from app import (FORECAST_METRICS, LIGI, clean_results, count_distribution,
+                 goal_outcomes, match_forecasts, score_matrix, season_code)
+
+
+def evaluate(league, code, tau, directory, seasons):
+    history = pd.concat([
+        clean_results(pd.read_csv(directory / f'{season_code(year)}-{code}.csv', encoding_errors='replace'), year)
+        .assign(season=year) for year in seasons
+    ], ignore_index=True).sort_values('Date')
+    rows = []
+    for season in seasons[1:]:
+        for match in history[history.season == season].itertuples(index=False):
+            past = history[(history.Date < match.Date) & (history.season >= season - 1)]
+            estimates = match_forecasts(past, match.HomeTeam, match.AwayTeam, match.Date, tau)
+            row = match._asdict()
+            outcome = np.eye(3)[int(np.sign(match.FTAG - match.FTHG)) + 1]
+            for metric, fields, _ in FORECAST_METRICS:
+                actual = row[fields[0]] + row[fields[1]]
+                estimate = estimates[metric]
+                entry = dict(league=league, season=season, metric=metric, date=match.Date,
+                             home=match.HomeTeam, away=match.AwayTeam,
+                             available=int(pd.notna(actual)), forecast=int(estimate is not None))
+                if estimate is None or pd.isna(actual):
+                    rows.append(entry)
+                    continue
+                home, away, _, _, base_home, base_away = estimate[:6]
+                total, baseline = home + away, base_home + base_away
+                entry.update(mae=abs(total - actual), baseline_mae=abs(baseline - actual))
+                if metric == 'Gole':
+                    probability, base_probability = (np.array(goal_outcomes(score_matrix(h, a)))
+                                                      for h, a in [(home, away), (base_home, base_away)])
+                    entry.update(loss=-np.log(probability @ outcome), baseline_loss=-np.log(base_probability @ outcome),
+                                 brier=np.square(probability - outcome).sum(),
+                                 baseline_brier=np.square(base_probability - outcome).sum(),
+                                 draw_predicted=probability[1], draw_observed=outcome[1])
+                else:
+                    counts = past[list(fields)].sum(axis=1, min_count=2).dropna()
+                    mean, variance = counts.mean(), counts.var()
+                    entry.update(loss=-poisson.logpmf(actual, total), baseline_loss=-poisson.logpmf(actual, baseline),
+                                 candidate_loss=-count_distribution(total, estimate[6]).logpmf(actual),
+                                 observed=actual, predicted=total, dispersion=variance / mean if mean else np.nan)
+                rows.append(entry)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path, help='Directory with Football-Data CSVs, e.g. 2526-E0.csv')
+    parser.add_argument('seasons', type=int, nargs='+', help='First season for warm-up, later seasons for evaluation')
+    parser.add_argument('--league', choices=list(LIGI), action='append')
+    parser.add_argument('--output', type=Path, help='Optional per-match CSV output')
+    args = parser.parse_args()
+    if len(args.seasons) < 2 or sorted(set(args.seasons)) != args.seasons:
+        parser.error('Provide at least two distinct season start years in chronological order.')
+    rows = []
+    for league in args.league or LIGI:
+        code, _, tau = LIGI[league]
+        rows.extend(evaluate(league, code, tau, args.directory, args.seasons))
+    results = pd.DataFrame(rows)
+    print(results.groupby(['season', 'metric']).mean(numeric_only=True).round(3).to_string())
+    if args.output:
+        results.to_csv(args.output, index=False)
+
+
+if __name__ == '__main__':
+    main()

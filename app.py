@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
-from scipy.stats import poisson
+from scipy.stats import nbinom, poisson
 
 LIGI = {
     'Premier League': ('E0', 2021, 30),
@@ -62,6 +62,14 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .stats-tile { padding:12px;background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;color:var(--card-text); }
 .stats-tile small { display:block;color:var(--card-muted);font-size:.73em; }
 .stats-tile strong { font-size:1.45em; }
+.forecast-tile { min-width:0; }
+.stats-tile .forecast-split { display:flex; flex-wrap:wrap; gap:4px 12px; }
+@media (max-width:560px) {
+ .match-card { padding:12px; }
+ .match-line .club { flex-wrap:wrap; overflow-wrap:anywhere; }
+ .match-line .club img { width:27px;height:27px; }
+ .forecast-grid { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); }
+}
 .table-wrap { background:var(--card-bg);border:1px solid var(--card-border);border-radius:13px;overflow-x:auto; }
 .league-table { width:100%;border-collapse:collapse;white-space:nowrap;color:var(--card-text);font-size:.83em; }
 .league-table th { color:var(--card-muted);font-size:.76em;text-align:center;padding:11px 8px; }
@@ -223,7 +231,14 @@ def merge_fixtures(current, matches, overrides=None):
     overrides = overrides or {}
     roster = set(current.HomeTeam) | set(current.AwayTeam)
     names, missing, rows, results = {}, set(), [], []
-    for m in matches:
+    dated_matches = {}
+    for match in matches:
+        kickoff = pd.to_datetime(match.get('utcDate'), utc=True, errors='coerce')
+        if pd.notna(kickoff):
+            fixture_id = match.get('id')
+            key = ('id', fixture_id) if fixture_id is not None else ('row', len(dated_matches))
+            dated_matches[key] = (match, kickoff.tz_convert(None))
+    for m, _ in dated_matches.values():
         for field in ('homeTeam', 'awayTeam'):
             team = m[field]
             tid = team_id(team)
@@ -239,21 +254,26 @@ def merge_fixtures(current, matches, overrides=None):
                     missing.add((tid, label))
                 mapped = label
             names[tid] = mapped
-    for m in matches:
+    unresolved = {tid for tid, _ in missing}
+    for m, d in dated_matches.values():
         h, a = (names[team_id(m[field])] for field in ('homeTeam', 'awayTeam'))
-        d = pd.to_datetime(m['utcDate'], utc=True).tz_convert(None)
         score = m.get('score', {}).get('fullTime', {})
         hg, ag = score.get('home'), score.get('away')
         rows.append({'Kolejka': m.get('matchday'), 'Data': d, 'Gospodarz': h, 'Gość': a,
                      'HomeID': team_id(m['homeTeam']), 'AwayID': team_id(m['awayTeam']),
                      'Status': m.get('status'), 'Wynik': f'{hg}:{ag}' if hg is not None and ag is not None else '—'})
-        if m.get('status') == 'FINISHED' and hg is not None and ag is not None and not any(team_id(m[field]) in {tid for tid, _ in missing} for field in ('homeTeam', 'awayTeam')):
+        if (m.get('status') == 'FINISHED' and hg is not None and ag is not None
+                and all(team_id(m[field]) not in unresolved for field in ('homeTeam', 'awayTeam'))):
             results.append({'Date': d.normalize(), 'HomeTeam': h, 'AwayTeam': a, 'FTHG': hg, 'FTAG': ag})
     # CSV zawiera pełniejsze statystyki. API uzupełnia tylko brakujące wyniki.
-    extra = pd.DataFrame(results).reindex(columns=COLS)
-    known = set(zip(current.HomeTeam, current.AwayTeam))
-    extra = extra[[pair not in known for pair in zip(extra.HomeTeam, extra.AwayTeam)]] if not extra.empty else extra
-    current = pd.concat([current, extra], ignore_index=True).sort_values('Date')
+    if results:
+        extra = pd.DataFrame(results).sort_values('Date', kind='stable').drop_duplicates(
+            ['HomeTeam', 'AwayTeam'], keep='last')
+        known = set(zip(current.HomeTeam, current.AwayTeam))
+        extra = extra[[pair not in known for pair in zip(extra.HomeTeam, extra.AwayTeam)]]
+        if not extra.empty:
+            extra = extra.reindex(columns=COLS)
+            current = pd.concat([current, extra], ignore_index=True).sort_values('Date')
     return current, pd.DataFrame(rows), sorted(roster | set(names.values())), sorted(missing, key=lambda x: x[1])
 
 
@@ -532,6 +552,17 @@ def render_score_review(df, row):
     right.metric('Średnia goli gości',f'{df.FTAG.mean():.2f}')
 
 
+def count_dispersion_size(totals):
+    mean, variance = totals.mean(), totals.var()
+    return float(mean ** 2 / (variance - mean)) if variance > mean > 0 else None
+
+
+def count_distribution(rate, dispersion_size=None):
+    if dispersion_size and rate > 0:
+        return nbinom(dispersion_size, dispersion_size / (dispersion_size + rate))
+    return poisson(rate)
+
+
 def forecast_counts(history, home, away, kickoff, tau, columns):
     home_count, away_count = columns
     games = history.loc[history.Date < kickoff.normalize()].dropna(subset=list(columns))
@@ -567,6 +598,7 @@ def forecast_counts(history, home, away, kickoff, tau, columns):
         int(away_games.sum()),
         float(np.average(games[home_count], weights=weights)),
         float(np.average(games[away_count], weights=weights)),
+        count_dispersion_size(games[home_count] + games[away_count]),
     )
 
 
@@ -681,12 +713,14 @@ def forecast_distribution_chart(distribution):
 
 def render_match_forecast(forecasts, home, away, kickoff):
     st.markdown('**Oczekiwana liczba zdarzeń**')
-    summary = []
+    tiles = []
     for label, estimate in forecasts.items():
-        rates = [f'{value:.2f}' for value in (*estimate[:2], sum(estimate[:2]))] if estimate else ['—'] * 3
-        summary.append([label, *rates])
-    st.dataframe(pd.DataFrame(summary, columns=['Zdarzenie', f'{home} (dom)', f'{away} (wyjazd)', 'Łącznie']),
-                 hide_index=True, use_container_width=True)
+        total = f'{sum(estimate[:2]):.1f}' if estimate else '—'
+        split = (f'<span>{escape(home)} {estimate[0]:.1f}</span>'
+                 f'<span>{escape(away)} {estimate[1]:.1f}</span>') if estimate else '<span>Brak danych</span>'
+        tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
+                     f'<strong>{total}</strong><small class="forecast-split">{split}</small></div>')
+    st.markdown('<div class="stats-grid forecast-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
 
     if goals := forecasts['Gole']:
         matrix = score_matrix(*goals[:2])
@@ -707,7 +741,7 @@ def render_match_forecast(forecasts, home, away, kickoff):
                 st.caption('Za mało danych. Potrzeba 20 meczów ligowych z tą statystyką '
                            'i wcześniejszego meczu każdej drużyny w odpowiedniej roli.')
                 continue
-            home_rate, away_rate, home_n, away_n, league_home, league_away = estimate
+            home_rate, away_rate, home_n, away_n, league_home, league_away = estimate[:6]
             counts = [str(n) for n in range(tail)] + [f'{tail}+']
             distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
             for series, rate in [('Model meczu', home_rate + away_rate), ('Model ligowy', league_home + league_away)]:
@@ -716,14 +750,17 @@ def render_match_forecast(forecasts, home, away, kickoff):
                     totals = np.bincount(indices, weights=matrix.ravel())
                     distribution[series] = 100 * np.append(totals[:tail], totals[tail:].sum())
                 else:
-                    distribution[series] = 100 * np.append(poisson.pmf(np.arange(tail), rate),
-                                                           poisson.sf(tail - 1, rate))
+                    dispersion = estimate[6] if label == 'Rzuty rożne' and series == 'Model meczu' else None
+                    model = count_distribution(rate, dispersion)
+                    distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
             leaders = distribution['Model meczu'].nlargest(3)
             st.caption('Najbardziej prawdopodobne liczby łącznie: ' +
                        ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items()))
             st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
                             config={'displayModeBar': False},
                             key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
+            if label == 'Rzuty rożne' and estimate[6] is not None:
+                st.caption('Model rożnych uwzględnia większą zmienność zaobserwowaną w lidze.')
             st.caption(f'Dane sprzed meczu: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe.')
 
 
@@ -868,7 +905,7 @@ def main():
     matches_tab, overview, teams, h2h, model = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H','📉 Model historyczny'])
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau)
-        if schedule.empty and len(roster) >= 2:
+        if (schedule.empty or schedule.Kolejka.isna().all()) and len(roster) >= 2:
             st.subheader('Prognoza dla wybranej pary')
             left, right = st.columns(2)
             home = left.selectbox('Gospodarze', roster)
