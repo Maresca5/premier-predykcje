@@ -55,17 +55,23 @@ class AppTests(unittest.TestCase):
                 markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
-                    self.assertIn('forecast-score', markup)
+                    self.assertIn('Typ modelu', markup)
+                    self.assertIn('na dokładnie ten wynik', markup)
                 elif status == 'FINISHED':
-                    self.assertIn('class="score">3:2', markup)
+                    self.assertIn('3:2<small>Wynik końcowy', markup)
                 self.assertNotIn('range-chip', markup)
-                self.assertEqual(markup.count('Typowy zakres łącznie według modelu'), 3)
-                self.assertTrue(any('Okres danych ligowych' in caption.value for caption in test.caption))
+                self.assertEqual(markup.count('Typowy zakres:'), 3)
+                self.assertIn('Okres danych ligowych', markup)
+
+    def test_warsaw_midnight_and_dst(self):
+        for utc, local in [('2026-06-01 22:00', '02 00:00 CEST'), ('2026-12-01 22:00', '01 23:00 CET')]:
+            self.assertEqual(app.warsaw_time(pd.Timestamp(utc)).strftime('%d %H:%M %Z'), local)
 
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():
-            return next(m.value for m in test.metric if m.label.startswith('Szansa według modelu na 1'))
+            line = next(m.value for m in test.markdown if 'class="compact-prob"' in m.value)
+            return line.split('<strong>')[1].split('</strong>')[0]
         initial = chance()
         test.select_slider[0].set_value(12).run()
         self.assertFalse(test.exception)

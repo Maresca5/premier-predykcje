@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Karty i grupowanie dni używają czasu Warszawy. Rozróżniono wynik końcowy, typ modelu i szansę na wygraną. Prognozy zdarzeń poprzedzają kursy.
+
 - Poprawiono logo Eredivisie, dodano progi 9 i 11 rożnych oraz suwak łącznej liczby goli od 1 do 5.
 
 - Uzupełniono nazwy klubów w trzech nowych ligach. Przy nierozpoznanej nazwie aplikacja porównuje zakończone mecze z CSV. Karta zaplanowanego spotkania wskazuje przyczynę braku prognozy.

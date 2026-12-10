@@ -895,7 +895,7 @@ def match_summary(forecasts, before, home, away):
     else:
         club, p = (home, ph) if best == 0 else (away, pa)
         strength = 'wyraźnym' if p >= 0.60 else 'lekkim' if p < 0.45 else ''
-        opening = f'{club}: {strength + " " if strength else ""}faworyt modelu ({p:.1%} szans na wygraną).'
+        opening = f'{club} jest {strength + " " if strength else ""}faworytem modelu ({p:.1%} szans na wygraną).'
     if abs(h_rate - a_rate) >= 0.35:
         attack = home if h_rate > a_rate else away
         second = f'Większy potencjał bramkowy ma {attack} ({h_rate:.1f} : {a_rate:.1f} oczekiwanych goli, gospodarze : goście).'
@@ -916,10 +916,14 @@ def match_summary(forecasts, before, home, away):
             if cards is not None and np.isfinite(cards[:2]).all():
                 context = f'Oczekiwana liczba żółtych kartek: {sum(cards[:2]):.1f}.'
     gh, ga, p_score = representative_score(matrix, h_rate, a_rate)
+    top_h, top_a, top_p = leading_scores(matrix)[0]
+    note = (f'Najczęstszy wynik to {top_h}:{top_a} ({top_p:.1%}). Przy zbliżonych szansach '
+            'typ na karcie wynika z zaokrąglenia oczekiwanych goli.'
+            if (gh, ga) != (top_h, top_a) else 'To najczęstszy dokładny wynik według modelu.')
     return {
         'text': ' '.join(x for x in (opening, second, context) if x),
         'score': f'{gh}:{ga}',
-        'score_probability': p_score,
+        'score_probability': p_score, 'note': note,
     }
 
 
@@ -931,9 +935,9 @@ def render_match_summary(forecasts, before, home, away):
         return
     st.markdown(
         f'<div class="match-summary"><p>{escape(summary["text"])}</p>'
-        f'<div class="match-summary-bottom"><span>Prognozowany wynik</span>'
-        f'<strong>{summary["score"]}</strong><small>{summary["score_probability"]:.1%}</small></div>'
-        '<small class="match-summary-note">Analiza automatyczna · Dixon–Coles · wynik nie jest pewny</small></div>',
+        f'<div class="match-summary-bottom"><span>Typ modelu</span>'
+        f'<strong>{summary["score"]}</strong><small>{summary["score_probability"]:.1%} na dokładnie ten wynik</small></div>'
+        f'<small class="match-summary-note">{escape(summary["note"])}</small></div>',
         unsafe_allow_html=True,
     )
 
@@ -1040,12 +1044,13 @@ def render_match(row, current, history, standings, tau, code):
     before = current[current.Date < row.Data.normalize()]
     h_html, a_html = escape(h), escape(a)
     forecasts = match_forecasts(history, h, a, row.Data, tau)
-    score = f'<div class="score">{escape(row.Wynik)}</div>'
+    final_label = '<small>Wynik końcowy</small>' if row.Status == 'FINISHED' else ''
+    score = f'<div class="score">{escape(row.Wynik)}{final_label}</div>'
     if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
         rates = forecasts['Gole'][:2]
         gh, ga, probability = representative_score(score_matrix(*rates), *rates)
         score = (f'<div class="score forecast-score">{gh}:{ga}'
-                 f'<small>Prognoza · {probability:.1%}</small></div>')
+                 f'<small>Typ modelu · {probability:.1%}</small></div>')
     elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
@@ -1054,7 +1059,7 @@ def render_match(row, current, history, standings, tau, code):
                 f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
                 f'{score}'
                 f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
-                f'<div class="match-meta">{row.Data:%d.%m.%Y %H:%M} UTC · {escape(status)}</div>'
+                f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
                 f'<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                 unsafe_allow_html=True)
     if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
@@ -1064,12 +1069,14 @@ def render_match(row, current, history, standings, tau, code):
             st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
     with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
-            ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])
+            ['Prognozy', 'Historia drużyn', 'Statystyki tego meczu', 'Kontekst', 'H2H'])
         with forecast:
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
                 render_match_summary(forecasts, before, h, a)
+            forecast_panel = st.container()
             market_visible = render_market_odds(row, forecasts, code)
-            render_match_forecast(forecasts, h, a, row.Data, market_visible=market_visible)
+            with forecast_panel:
+                render_match_forecast(forecasts, h, a, row.Data, market_visible=market_visible)
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
             if row.Status == 'FINISHED' and not actual.empty:
@@ -1114,6 +1121,10 @@ def render_match(row, current, history, standings, tau, code):
                 render_score_review(before, row)
 
 
+def warsaw_time(utc_time):
+    return utc_time.tz_localize('UTC').tz_convert('Europe/Warsaw')
+
+
 def default_round(schedule, now):
     dated = schedule.dropna(subset=['Kolejka', 'Data']).sort_values('Data')
     upcoming = dated[(dated.Data >= now) & dated.Status.isin(['SCHEDULED', 'TIMED'])]
@@ -1140,7 +1151,7 @@ def render_round(schedule, current, history, standings, tau, code, year):
     selected = st.selectbox('Kolejka', rounds, index=rounds.index(default),
                             key=f'round_{code}_{year}_{default}')
     games = schedule[schedule.Kolejka == selected].sort_values('Data')
-    for day, group in games.groupby(games.Data.dt.date, sort=True):
+    for day, group in games.groupby(warsaw_time(pd.DatetimeIndex(games.Data)).date, sort=True):
         st.markdown(f'<div class="date-bar">{day:%d.%m.%Y}</div>', unsafe_allow_html=True)
         for row in group.itertuples(index=False):
             render_match(row, current, history, standings, tau, code)
