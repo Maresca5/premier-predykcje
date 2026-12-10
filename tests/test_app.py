@@ -82,6 +82,8 @@ class AppTests(unittest.TestCase):
             self.assertFalse(test.exception)
             cards = [m.value for m in test.markdown if m.value.startswith('<div class="match-card"><div class="match-line">')]
             self.assertEqual(len(cards), 2)
+            self.assertIn('role="group" aria-label="Kursy 1X2"', cards[0])
+            self.assertNotIn('>Kursy 1X2<', cards[0])
             self.assertIn('1,91', cards[0])
             self.assertNotIn('Kursy 1X2', cards[1])
             fetch.assert_called_once()

@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Kursy zajmują trzy równe pola z delikatnym gradientem; nazwę grupy odczytuje czytnik ekranu.
+
 - Karta nadchodzącego meczu pokazuje dostępne kursy 1X2 z tego samego odczytu co szczegóły. Odświeżono jasny motyw kart.
 
 - Karty i grupowanie dni używają czasu Warszawy. Rozróżniono wynik końcowy, typ modelu i szansę na wygraną. Prognozy zdarzeń poprzedzają kursy.

@@ -129,9 +129,10 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .form-badge { filter:saturate(.65); }
 .stApp [role="tab"][aria-selected="true"], .stApp details[open] > summary { color:var(--ui-green); }
 .stApp [data-baseweb="tab-highlight"] { background:var(--ui-green); }
-.card-odds { display:grid; grid-template-columns:auto repeat(3,minmax(0,1fr)); gap:5px;
+.card-odds { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;
  align-items:center; font-size:.76rem; margin-top:9px; color:var(--card-muted); }
-.card-odds span { text-align:center; padding:3px 0; border:1px solid var(--card-border); border-radius:5px; font-variant-numeric:tabular-nums; }
+.odds-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.card-odds > span { background:linear-gradient(180deg,transparent,color-mix(in srgb,currentColor 5%,transparent)); color:var(--card-text); text-align:center; padding:3px 0; border:1px solid var(--card-border); border-radius:5px; font-variant-numeric:tabular-nums; }
 </style>
 """
 
@@ -1084,9 +1085,10 @@ def render_match(row, current, history, standings, tau, code):
                 render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices))
             compact_odds = ''
             if prices:
-                fields = ''.join(f'<span>{label}　{price:.2f}</span>'.replace('.', ',')
-                                 for label, price in zip(('1', 'X', '2'), prices))
-                compact_odds = f'<div class="card-odds">Kursy 1X2{fields}</div>'
+                fields = ''.join(f'<span><span aria-hidden="true">{label}</span>'
+                                 f'<span class="odds-sr">{name}</span> {price:.2f}</span>'.replace('.', ',')
+                                 for label, name, price in zip(('1', 'X', '2'), ('Gospodarze', 'Remis', 'Goście'), prices))
+                compact_odds = f'<div class="card-odds" role="group" aria-label="Kursy 1X2">{fields}</div>'
             card.markdown(f'<div class="match-card"><div class="match-line">'
                         f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
                         f'{score}'
