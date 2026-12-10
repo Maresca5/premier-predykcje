@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-10
 
+- Dopasowano karty, paski dat i elementy analiz do aktywnego motywu Streamlit oraz zwiększono kontrast tekstu pomocniczego i oznaczeń formy.
+
 - Domyślna kolejka wynika z daty najbliższego przyszłego meczu. Archiwalne wpisy z nadal aktywnym statusem nie cofają terminarza.
 - Zmieniono nagłówek na Zipybets, uproszczono panel boczny do wyboru ligi i zmniejszono typografię prawdopodobieństw rozstrzygnięcia.
 

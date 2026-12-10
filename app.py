@@ -25,12 +25,13 @@ LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1'}
 
 CSS = """
 <style>
-:root { --card-bg: #14161c; --card-border: #252d40; --card-text: #e8e8e8; --card-muted: #9ca3af; }
-@media (prefers-color-scheme: light) {
- :root { --card-bg: #fff; --card-border: #dce1ea; --card-text: #111318; --card-muted: #5a6070; }
+:root {
+ --card-bg: color-mix(in srgb, currentColor 5%, transparent);
+ --card-border: color-mix(in srgb, currentColor 20%, transparent);
+ --card-text: currentColor;
+ --card-muted: color-mix(in srgb, currentColor 78%, transparent);
+ --card-accent: color-mix(in srgb, #28866b 45%, currentColor);
 }
-body[data-theme='light'] { --card-bg: #fff; --card-border: #dce1ea; --card-text: #111318; --card-muted: #5a6070; }
-body[data-theme='dark'] { --card-bg: #14161c; --card-border: #252d40; --card-text: #e8e8e8; --card-muted: #9ca3af; }
 h1,h2,h3 { letter-spacing: -.025em; }
 .hero { border:1px solid var(--card-border);border-left:4px solid #4caf50;border-radius:12px;padding:18px 22px;background:var(--card-bg);color:var(--card-text);display:flex;align-items:center;gap:14px; }
 .hero img { width:48px;height:48px;object-fit:contain; }
@@ -49,8 +50,7 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
 .section-header { border-left:3px solid #4caf50;padding-left:9px;font-weight:700;margin:14px 0 8px; }
 .date-bar { background:var(--card-bg);border-radius:6px;padding:5px 10px;color:var(--card-muted);font-weight:600;font-size:.82em;margin:12px 0 4px; }
-.hero { background:linear-gradient(115deg,#10352d,#172635);color:#f3faf6;border:1px solid #235746;padding:24px; }
-.hero small { color:#b5d5c6; }
+.hero { background:linear-gradient(115deg,rgba(40,134,107,.13),var(--card-bg));padding:24px; }
 .match-card { padding:18px;border:1px solid var(--card-border);border-top:2px solid #36b986; }
 .club img { width:42px;height:42px; }
 .score { font-size:1.55em; }
@@ -80,13 +80,13 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .league-table td { border-top:1px solid var(--card-border);padding:10px 8px;text-align:center; }
 .league-table td:nth-child(2),.league-table th:nth-child(2) { text-align:left; }
 .league-table td img { width:24px;height:24px;object-fit:contain;vertical-align:middle;margin-right:8px; }
-.league-table .points { font-weight:800;color:#35ae80; }
+.league-table .points { font-weight:800;color:var(--card-accent); }
 .league-table tr:hover { background:#35ae8010; }
 .mini-match { display:grid;grid-template-columns:80px 1fr 1fr 50px 28px;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--card-border);font-size:.8em;color:var(--card-text); }
 .mini-match small { color:var(--card-muted); }
 .model-panel { background:var(--card-bg);border:1px solid var(--card-border);border-radius:14px;padding:16px;margin:6px 0 12px;color:var(--card-text); }
 .model-panel h4 { margin:0 0 8px;font-size:.95em; }
-.model-panel .model-number { font-size:2.1em;font-weight:800;letter-spacing:-.03em;color:#35ae80; }
+.model-panel .model-number { font-size:2.1em;font-weight:800;letter-spacing:-.03em;color:var(--card-accent); }
 .model-panel .model-label { font-size:.75em;color:var(--card-muted); }
 .model-panel .model-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
 .model-panel .model-cell { border:1px solid var(--card-border);border-radius:10px;padding:12px;text-align:center; }
@@ -95,7 +95,7 @@ h1,h2,h3 { letter-spacing: -.025em; }
 @media(max-width:600px) { .club img { width:27px;height:27px; } .club {font-size:.8em;} .match-card{padding:10px;} .hero{padding:12px;} .hero strong{font-size:1.05rem;} .mini-match{grid-template-columns:67px 1fr 50px 38px 24px;gap:4px;} }
 [data-testid='stMetric'] { border:1px solid var(--card-border);border-radius:10px;padding:12px; }
 [data-testid='stExpander'] details { border-color:var(--card-border);border-radius:8px; }
-[data-testid='stTabs'] button[aria-selected='true'] { color:#4caf50!important; }
+[data-testid='stTabs'] button[aria-selected='true'] { font-weight:750; }
 </style>
 """
 
@@ -350,7 +350,7 @@ def crest(team_id_value):
 
 
 def form_badges(value):
-    colors = {'W': '#2e7d32', 'D': '#b7791f', 'L': '#c62828'}
+    colors = {'W': '#2e7d32', 'D': '#8c5a14', 'L': '#c62828'}
     return ''.join(f'<span class="form-badge" style="background:{colors[x]}">{x}</span>' for x in value)
 
 
