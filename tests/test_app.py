@@ -55,7 +55,7 @@ class AppTests(unittest.TestCase):
                 markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
-                    self.assertIn('Typ modelu', markup)
+                    self.assertIn('Najczęstszy dokładny wynik', markup)
                     self.assertIn('na dokładnie ten wynik', markup)
                 elif status == 'FINISHED':
                     self.assertIn('3:2<small>Wynik końcowy', markup)
@@ -92,12 +92,29 @@ class AppTests(unittest.TestCase):
             self.assertFalse(test.exception)
             cards = [m.value for m in test.markdown if m.value.startswith('<div class="match-card"><div class="match-line">')]
             self.assertEqual(len(cards), 2)
-            self.assertIn('role="group" aria-label="Kursy 1X2"', cards[0])
+            self.assertIn('role="group" aria-label="Szanse i kursy"', cards[0])
             self.assertNotIn('>Kursy 1X2<', cards[0])
-            self.assertIn('<small>Gospodarze</small><strong>1,91</strong>', cards[0])
+            self.assertIn('<small>Kurs 1,91</small>', cards[0])
             self.assertIn('<small>Remis</small>', cards[0])
             self.assertIn('<small>Goście</small>', cards[0])
-            self.assertNotIn('Kursy 1X2', cards[1])
+            self.assertNotIn('<small>Kurs ', cards[1])
+            self.assertIn('Szanse modelu', cards[1])
+            self.assertEqual(len([b for b in test.button if b.label == '↻ Odśwież kursy ligi']), 1)
+            test.button(key='odds_E0').click().run(timeout=30)
+            self.assertFalse(test.exception)
+            fetch.assert_called_once()
+        app._market_fetch.clear()
+
+    def test_market_failure_keeps_forecast_and_caches_retry(self):
+        app._market_fetch.clear()
+        with patch.dict(app.os.environ, {'ODDS_API_KEY': 'fixture-only'}), \
+                patch('odds_api.fetch_odds', side_effect=RuntimeError('private-detail')) as fetch:
+            test = AppTest.from_string("from test_app import render_sample; render_sample('TIMED')").run(timeout=30)
+            test.button(key='odds_E0').click().run(timeout=30)
+            self.assertFalse(test.exception)
+            self.assertTrue(any('Najczęstszy dokładny wynik' in item.value for item in test.markdown))
+            self.assertTrue(any('Kursy ligi niedostępne' in item.value for item in test.caption))
+            self.assertFalse(any('private-detail' in item.value for item in test.caption))
             fetch.assert_called_once()
         app._market_fetch.clear()
 
