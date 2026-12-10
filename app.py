@@ -88,6 +88,12 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .match-detail-meta summary { cursor:pointer;font-weight:600; }
 .match-detail-meta p { font-size:inherit;margin:5px 0; }
 .compact-prob { display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--card-border);border-radius:8px;background:var(--card-bg);font-size:.82rem;margin:4px 0; }
+.match-summary { background:var(--card-bg);border:1px solid var(--card-border);border-left:3px solid #36b986;border-radius:8px;padding:10px 12px;margin:4px 0 10px;color:var(--card-text); }
+.match-summary p { font-size:.84rem;line-height:1.55;margin:0 0 8px; }
+.match-summary-bottom { display:flex;align-items:center;gap:8px;border-top:1px solid var(--card-border);padding-top:7px;font-size:.78rem; }
+.match-summary-bottom strong { margin-left:auto;font-size:1.15rem; }
+.match-summary-bottom small,.match-summary-note { color:var(--card-muted);font-size:.72rem; }
+.match-summary-note { display:block;margin-top:4px; }
 .compact-prob strong { font-size:1.15rem;font-variant-numeric:tabular-nums; }
 @media(max-width:560px) {
  .forecast-grid .stats-tile, .market-grid .outcome, .forecast-outcomes .outcome { padding:6px; }
@@ -871,6 +877,67 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False):
                         '</details></div>', unsafe_allow_html=True)
 
 
+def match_summary(forecasts, before, home, away):
+    """Krótka narracja wyłącznie na podstawie danych sprzed spotkania."""
+    goals = forecasts.get('Gole')
+    if goals is None or not np.isfinite(goals[:2]).all():
+        return None
+    h_rate, a_rate = goals[:2]
+    matrix = score_matrix(h_rate, a_rate)
+    probabilities = goal_outcomes(matrix)
+    ph, pd_, pa = probabilities
+    best = int(np.argmax(probabilities))
+    ordered = sorted(probabilities, reverse=True)
+    if ordered[0] - ordered[1] < 0.08:
+        opening = 'Model wskazuje wyrównane spotkanie, bez wyraźnego faworyta.'
+    elif best == 1:
+        opening = f'Remis jest najbardziej prawdopodobnym rozstrzygnięciem ({pd_:.1%}).'
+    else:
+        club, p = (home, ph) if best == 0 else (away, pa)
+        strength = 'wyraźnym' if p >= 0.60 else 'lekkim' if p < 0.45 else ''
+        opening = f'{club}: {strength + " " if strength else ""}faworyt modelu ({p:.1%} szans na wygraną).'
+    if abs(h_rate - a_rate) >= 0.35:
+        attack = home if h_rate > a_rate else away
+        second = f'Większy potencjał bramkowy ma {attack} ({h_rate:.1f} : {a_rate:.1f} oczekiwanych goli, gospodarze : goście).'
+    else:
+        second = f'Potencjał bramkowy obu drużyn jest podobny ({h_rate:.1f} : {a_rate:.1f}).'
+    hf, af = form(before, home), form(before, away)
+    hp, ap = 3 * hf.count('W') + hf.count('D'), 3 * af.count('W') + af.count('D')
+    context = ''
+    if len(hf) == len(af) == 5 and abs(hp - ap) >= 4:
+        club = home if hp > ap else away
+        context = f'Lepszą formę ma {club} ({max(hp, ap)} pkt wobec {min(hp, ap)} w ostatnich 5 meczach).'
+    else:
+        corners = forecasts.get('Rzuty rożne')
+        if corners is not None and np.isfinite(corners[:2]).all():
+            context = f'Model oczekuje łącznie około {sum(corners[:2]):.1f} rzutów rożnych.'
+        else:
+            cards = forecasts.get('Żółte kartki')
+            if cards is not None and np.isfinite(cards[:2]).all():
+                context = f'Oczekiwana liczba żółtych kartek: {sum(cards[:2]):.1f}.'
+    gh, ga, p_score = representative_score(matrix, h_rate, a_rate)
+    return {
+        'text': ' '.join(x for x in (opening, second, context) if x),
+        'score': f'{gh}:{ga}',
+        'score_probability': p_score,
+    }
+
+
+def render_match_summary(forecasts, before, home, away):
+    st.markdown('**Analiza i predykcja**')
+    summary = match_summary(forecasts, before, home, away)
+    if summary is None:
+        st.caption('Za mało danych do przygotowania analizy przedmeczowej.')
+        return
+    st.markdown(
+        f'<div class="match-summary"><p>{escape(summary["text"])}</p>'
+        f'<div class="match-summary-bottom"><span>Prognozowany wynik</span>'
+        f'<strong>{summary["score"]}</strong><small>{summary["score_probability"]:.1%}</small></div>'
+        '<small class="match-summary-note">Analiza automatyczna · Dixon–Coles · wynik nie jest pewny</small></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def render_market_odds(row, forecasts, code):
     """Kursy przedmeczowe 1X2 z istniejącego klienta The Odds API."""
     st.markdown('**Kursy rynkowe · 1X2**')
@@ -999,6 +1066,8 @@ def render_match(row, current, history, standings, tau, code):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Statystyki historyczne', 'Analiza meczu', 'Kontekst', 'H2H'])
         with forecast:
+            if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
+                render_match_summary(forecasts, before, h, a)
             market_visible = render_market_odds(row, forecasts, code)
             render_match_forecast(forecasts, h, a, row.Data, market_visible=market_visible)
         with analysis:
