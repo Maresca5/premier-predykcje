@@ -131,8 +131,13 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .stApp [data-baseweb="tab-highlight"] { background:var(--ui-green); }
 .card-odds { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;
  align-items:center; font-size:.76rem; margin-top:9px; color:var(--card-muted); }
-.odds-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.card-odds > span { background:linear-gradient(180deg,transparent,color-mix(in srgb,currentColor 5%,transparent)); color:var(--card-text); text-align:center; padding:3px 0; border:1px solid var(--card-border); border-radius:5px; font-variant-numeric:tabular-nums; }
+.card-odds > span { display:grid; justify-items:center; gap:2px; padding:5px 2px;
+ background:light-dark(#e9efed,#283230); border:1px solid light-dark(#b6c7c2,#52625d);
+ border-radius:6px; color:light-dark(#293431,#edf3f0); line-height:1.25; }
+.card-odds small { font-size:.75rem; }
+.card-odds strong { font-size:.98rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.context-lines { padding-left:1.1rem; margin:.25rem 0 .75rem; }
+.context-lines li { font-size:.84rem; line-height:1.55; }
 </style>
 """
 
@@ -1085,9 +1090,8 @@ def render_match(row, current, history, standings, tau, code):
                 render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices))
             compact_odds = ''
             if prices:
-                fields = ''.join(f'<span><span aria-hidden="true">{label}</span>'
-                                 f'<span class="odds-sr">{name}</span> {price:.2f}</span>'.replace('.', ',')
-                                 for label, name, price in zip(('1', 'X', '2'), ('Gospodarze', 'Remis', 'Goście'), prices))
+                fields = ''.join(f'<span><small>{name}</small><strong>{price:.2f}</strong></span>'.replace('.', ',')
+                                 for name, price in zip(('Gospodarze', 'Remis', 'Goście'), prices))
                 compact_odds = f'<div class="card-odds" role="group" aria-label="Kursy 1X2">{fields}</div>'
             card.markdown(f'<div class="match-card"><div class="match-line">'
                         f'<div class="club">{crest(row.HomeID)}{h_html}</div>'
@@ -1116,8 +1120,8 @@ def render_match(row, current, history, standings, tau, code):
             for col, club in zip(st.columns(2), [h,a]):
                 with col:
                     st.markdown(f'**{escape(club)}**')
-                    for line in narrative(before, club):
-                        st.write('• ' + line)
+                    items = ''.join(f'<li>{escape(line)}</li>' for line in narrative(before, club))
+                    st.markdown(f'<ul class="context-lines">{items}</ul>', unsafe_allow_html=True)
             st.caption('Tabela z bieżącego sezonu, stan przed spotkaniem.')
             snapshot = table(before, standings.Drużyna.tolist())
             snapshot.insert(0, 'Poz.', range(1,len(snapshot)+1))
