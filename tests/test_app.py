@@ -55,6 +55,8 @@ class AppTests(unittest.TestCase):
                 markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
+                    self.assertEqual(markup.count('Football data provided by the Football-Data.org API'), 1)
+                    self.assertIn('Tabela przed meczem', markup)
                     self.assertIn('Najczęstszy dokładny wynik', markup)
                     self.assertIn('na dokładnie ten wynik', markup)
                 elif status == 'FINISHED':

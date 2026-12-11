@@ -2,6 +2,9 @@
 
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
+## 2026-12-11
+- Skrócono nawigację, przeniesiono podpis Football-Data.org do stopki i dostosowano tabele kolejki oraz ligi do wąskich ekranów.
+
 ## 2026-12-10
 - Karta kolejki pokazuje szanse gospodarzy, remisu i gości oraz najczęstszy dokładny wynik z osobnym prawdopodobieństwem. Kursy mają wspólny odczyt i przycisk odświeżania dla ligi, a porównanie modelu z rynkiem ma neutralne kolory.
 - Zmieniono konfigurację transakcji PostgreSQL pod kątem połączeń pooled Neon i rozróżniono błędy magazynu.

@@ -142,6 +142,17 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .market-grid .outcome small, .match-card > small, .forecast-score small {color:light-dark(#424b47,#d6ded9);}
 .context-lines { padding-left:1.1rem; margin:.25rem 0 .75rem; }
 .context-lines li { font-size:.84rem; line-height:1.55; }
+@media (max-width:640px) {
+ .stApp [role="tablist"] { flex-wrap:wrap; height:auto; gap:2px 8px; }
+ .stApp [role="tablist"] button { min-height:44px; padding:0 5px; }
+ .stApp [data-baseweb="tab-highlight"], .stApp [data-baseweb="tab-border"] { display:none; }
+ .stApp [role="tab"][aria-selected="true"] { box-shadow:inset 0 -2px var(--ui-green); }
+ .mini-match { grid-template-columns:64px minmax(0,1fr) 44px 30px 22px; }
+ .mini-match b, .compare-name { overflow-wrap:anywhere; }
+}
+.mobile-table { width:100%; border-collapse:collapse; font-size:.875rem; }
+.mobile-table td,.mobile-table th { padding:7px 4px; border-bottom:1px solid var(--card-border); text-align:left; overflow-wrap:anywhere; }
+.mobile-table th { font-weight:650; }
 </style>
 """
 
@@ -470,6 +481,33 @@ def crest_index(schedule):
     if schedule.empty:
         return {}
     return {**dict(zip(schedule.Gospodarz, schedule.HomeID)), **dict(zip(schedule.Gość, schedule.AwayID))}
+
+
+def compact_table(frame):
+    st.markdown(frame.to_html(index=False, border=0, classes='mobile-table',
+                              na_rep='—', float_format=lambda v: f'{v:g}'), unsafe_allow_html=True)
+
+
+def compact_standings(standings, clubs=None):
+    rows = standings.assign(Poz=range(1, len(standings) + 1))
+    if clubs is not None:
+        rows = rows[rows.Drużyna.isin(clubs)]
+    compact_table(rows[['Poz', 'Drużyna', 'M', 'RG', 'Pkt']].rename(columns={'Poz': 'Poz.'}))
+
+
+def club_statistics(games, club, tau):
+    rows = team_summary(games, club, tau).set_index('Miejsce').T.rename_axis('Statystyka')
+    compact_table(rows.reset_index())
+
+
+def meeting_results(games):
+    if games.empty:
+        st.caption('Brak spotkań w dostępnych danych.')
+        return
+    rows = pd.DataFrame({'Data': games.Date.dt.strftime('%d.%m.%y'),
+                         'Gospodarze': games.HomeTeam, 'Goście': games.AwayTeam,
+                         'Wynik': games.FTHG.astype('Int64').astype(str) + ':' + games.FTAG.astype('Int64').astype(str)})
+    compact_table(rows)
 
 
 def render_standings(standings, ids):
@@ -1131,7 +1169,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
             st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
     with st.expander('▾ Szczegóły spotkania'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
-            ['Prognozy', 'Historia drużyn', 'Statystyki tego meczu', 'Kontekst', 'H2H'])
+            ['Prognozy', 'Historia', 'Statystyki', 'Kontekst', 'H2H'])
         with forecast:
             render_observation(row, forecasts, current, code)
             if row.Status == 'FINISHED':
@@ -1164,7 +1202,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                 m = actual.iloc[-1]
                 details = [('Gole','FTHG','FTAG'), ('Strzały','HS','AS'), ('Celne strzały','HST','AST'),
                            ('Rożne','HC','AC'), ('Żółte kartki','HY','AY'), ('Czerwone kartki','HR','AR'), ('Faule','HF','AF')]
-                st.dataframe(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]), hide_index=True)
+                compact_table(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]))
             else:
                 st.caption('Statystyki tego spotkania pojawią się po jego zakończeniu. Poniżej porównanie rozegranych meczów obu drużyn.')
             st.markdown(f'**{escape(h)} · {escape(a)}**')
@@ -1175,27 +1213,25 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                     st.markdown(f'**{escape(club)}**')
                     render_recent(before, club)
         with ctx:
+            st.markdown('**Tabela przed meczem**')
+            compact_standings(table(before, standings.Drużyna.tolist()), [h, a])
             for col, club in zip(st.columns(2), [h,a]):
                 with col:
                     st.markdown(f'**{escape(club)}**')
                     items = ''.join(f'<li>{escape(line)}</li>' for line in narrative(before, club))
                     st.markdown(f'<ul class="context-lines">{items}</ul>', unsafe_allow_html=True)
-            st.caption('Tabela z bieżącego sezonu, stan przed spotkaniem.')
-            snapshot = table(before, standings.Drużyna.tolist())
-            snapshot.insert(0, 'Poz.', range(1,len(snapshot)+1))
-            st.dataframe(snapshot[snapshot.Drużyna.isin([h,a])], hide_index=True)
         with h2h:
             past = meetings(history[history.Date < row.Data.normalize()], h, a).head(5)
             if past.empty:
                 st.caption('Brak wcześniejszych spotkań w dostępnych danych ligowych.')
             else:
-                st.dataframe(past[COLS[:5]], hide_index=True, use_container_width=True)
+                meeting_results(past)
         with statistics:
             st.caption('Średnie ważone z maksymalnie 10 zakończonych meczów domowych / wyjazdowych, przed spotkaniem.')
             for club, col in zip([h,a], st.columns(2)):
                 with col:
                     st.markdown(f'**{escape(club)}**')
-                    st.dataframe(team_summary(before, club, tau), hide_index=True)
+                    club_statistics(before, club, tau)
             st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
             render_history_charts(before,h,a)
             if row.Status == 'FINISHED':
@@ -1250,6 +1286,10 @@ def render_round(schedule, current, history, standings, tau, code, year):
             render_match(row, current, history, standings, tau, code, snapshot)
 
 
+def attribution():
+    st.markdown('<footer>Football data provided by the Football-Data.org API</footer>', unsafe_allow_html=True)
+
+
 def main():
     st.set_page_config(page_title='Zipybets', page_icon='⚽', layout='wide')
     st.markdown(CSS, unsafe_allow_html=True)
@@ -1277,20 +1317,19 @@ def main():
     current, schedule, roster, missing = merge_fixtures(current, matches, overrides)
     logo = ("https://a.espncdn.com/i/leaguelogos/soccer/500/11.png" if code == "N1"
             else f"https://crests.football-data.org/{LEAGUE_ICONS[code]}.png")
+    freshness = f' · Ostatni wynik {current.Date.max():%d.%m.%Y}' if not current.empty else ''
     st.markdown(f'<div class="hero"><img src="{logo}" alt="">'
-                f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów</small></div></div>', unsafe_allow_html=True)
+                f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów{freshness}</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
-    if matches:
-        st.caption('Football data provided by the Football-Data.org API')
     if notice:
         st.info(notice)
     if missing:
         st.warning('Nazwy wymagające sprawdzenia: ' + ', '.join(label for _, label in missing) + '. Ustaw dopasowanie w sekcji mapowania.')
     if not roster or current.empty:
         st.warning('Brak wyników bieżącego sezonu. Spróbuj odświeżyć dane później.')
+        attribution()
         return
-    st.caption(f'Ostatni wynik w bazie: {current.Date.max():%d.%m.%Y}')
     standings = table(current, roster)
     history = [current]
     for old_year in range(year - 1, year - 4, -1):
@@ -1300,7 +1339,7 @@ def main():
         history.append(old)
     all_games = pd.concat(history, ignore_index=True)
     ids = crest_index(schedule)
-    matches_tab, overview, teams, h2h, model = st.tabs(['⚽ Mecze', '🏆 Tabela ligowa', '📊 Statystyki drużyn', '⚔️ H2H','📉 Model historyczny'])
+    matches_tab, overview, teams, h2h, model = st.tabs(['Mecze', 'Tabela', 'Drużyny', 'H2H', 'Model'])
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau, code, year)
         if (schedule.empty or schedule.Kolejka.isna().all()) and len(roster) >= 2:
@@ -1313,12 +1352,14 @@ def main():
             forecasts = match_forecasts(all_games, home, away, kickoff, tau)
             render_match_forecast(forecasts, home, away, kickoff)
     with overview:
-        render_standings(standings, ids)
+        compact_standings(standings)
+        with st.expander('Pełna tabela ligowa'):
+            render_standings(standings, ids)
     with teams:
         team = st.selectbox('Drużyna', roster)
         st.markdown(f'<div class="match-card"><div class="club">{crest(ids.get(team))}{escape(team)}</div><div class="form-row"><span>Forma · ostatnie 5</span><span>{form_badges(form(current,team))}</span></div></div>', unsafe_allow_html=True)
         st.caption('Średnie ważone z maksymalnie 10 meczów domowych / wyjazdowych, tylko bieżący sezon.')
-        st.dataframe(team_summary(current, team, tau), hide_index=True, use_container_width=True)
+        club_statistics(current, team, tau)
         st.subheader('Ostatnie mecze — bieżący sezon')
         render_recent(current,team)
         metric = st.selectbox('Historyczny rozkład statystyki', list(stat_values(current,team).columns))
@@ -1334,7 +1375,11 @@ def main():
         others = [t for t in roster if t != a]
         if others:
             b = right.selectbox('Drugi klub', others, key='h2h_b')
-            st.dataframe(meetings(all_games, a, b)[COLS[:9]], hide_index=True, use_container_width=True)
+            past = meetings(all_games, a, b)
+            meeting_results(past)
+            if not past.empty:
+                with st.expander('Szczegółowe statystyki spotkań'):
+                    st.dataframe(past[COLS[:9]], hide_index=True, use_container_width=True)
     with model:
         st.subheader('Historyczne wyniki całej ligi')
         st.caption('Dopasowanie Poissona z korektą Dixon-Colesa do zakończonych spotkań bieżącego sezonu. Nie prognozuje konkretnego meczu.')
@@ -1350,6 +1395,8 @@ def main():
             st.markdown('<div class="table-wrap"><table class="league-table"><thead><tr><th></th>' + ''.join(f'<th>{i}</th>' for i in matrix.columns) + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>', unsafe_allow_html=True)
             common = actual.sort_values(ascending=False).head(10)
             st.bar_chart(pd.DataFrame({'Częstość rzeczywista (%)':common.values*100},index=[f'{int(h)}:{int(a)}' for h,a in common.index]))
+
+    attribution()
 
 
 if __name__ == '__main__':
