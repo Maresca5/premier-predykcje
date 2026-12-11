@@ -51,7 +51,9 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .club img { width:30px;height:30px;object-fit:contain;flex-shrink:0; }
 .score { text-align:center;font-size:1.2em;font-weight:800;white-space:nowrap; }
 .score small { display:block;color:var(--card-muted);font-size:.46em;font-weight:600; }
-.score.forecast-score { font-size:1rem; max-width:8em; color:var(--card-text); }
+.exact-score { text-align:center; font-size:.82rem; margin-top:6px; color:var(--card-text); }
+.card-odds > .leading-outcome { border-color:light-dark(#66726c,#aeb9b3); }
+.card-odds > .leading-outcome strong { font-weight:750; }
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
@@ -139,8 +141,7 @@ h1,h2,h3 { letter-spacing: -.025em; }
  border-radius:6px; color:light-dark(#293431,#edf3f0); line-height:1.25; }
 .card-odds small { font-size:.75rem; }
 .card-odds strong { font-size:1.15rem; font-weight:600; font-variant-numeric:tabular-nums; }
-.score.forecast-score small { white-space:normal; font-size:.75rem; line-height:1.3; }
-.market-grid .outcome small, .match-card > small, .forecast-score small {color:light-dark(#424b47,#d6ded9);}
+.market-grid .outcome small, .match-card > small {color:light-dark(#424b47,#d6ded9);}
 .context-lines { padding-left:1.1rem; margin:.25rem 0 .75rem; }
 .context-lines li { font-size:.84rem; line-height:1.55; }
 @media (max-width:640px) {
@@ -1205,6 +1206,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
     h_html, a_html = escape(h), escape(a)
     forecasts = match_forecasts(history, h, a, row.Data, tau)
     probabilities = None
+    exact_score = ''
     final_label = '<small>Wynik końcowy</small>' if row.Status == 'FINISHED' else ''
     score = f'<div class="score">{escape(row.Wynik)}{final_label}</div>'
     if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
@@ -1213,8 +1215,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
         gh, ga, probability = leading_scores(matrix)[0]
         probabilities = goal_outcomes(matrix)
         chance = f'{probability:.1%}'.replace('.', ',')
-        score = (f'<div class="score forecast-score">{gh}:{ga}'
-                 f'<small>Najczęstszy dokładny wynik · {chance}</small></div>')
+        score = '<span aria-hidden="true">–</span>'
+        exact_score = f'<div class="exact-score">Najczęstszy dokładny wynik: <b>{gh}:{ga}</b> · {chance}</div>'
     elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
@@ -1226,26 +1228,28 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
             st.caption('Sprawdź mapowanie nazw drużyn: ' + ', '.join(row.Unmapped))
         else:
             st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
-    with st.expander('▾ Szczegóły spotkania'):
+    with st.expander('Prognozy i szczegóły · Gole · Rożne · Kartki'):
         forecast, statistics, analysis, ctx, h2h = st.tabs(
             ['Prognozy', 'Historia', 'Statystyki', 'Kontekst', 'H2H'])
         with forecast:
             render_observation(row, forecasts, current, code)
             if row.Status == 'FINISHED':
                 st.caption('Poniższe prognozy odtworzono obecną wersją modelu.')
+            forecast_panel = st.container()
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
                 render_match_summary(forecasts, before, h, a)
-            forecast_panel = st.container()
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
                 render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID)
             compact_odds = ''
             if probabilities is not None or prices:
                 fields = []
+                percentages = [round(p * 100) for p in probabilities] if probabilities is not None else []
                 for i, name in enumerate(('Gospodarze', 'Remis', 'Goście')):
-                    chance = f'<strong>{probabilities[i]:.0%}</strong>' if probabilities is not None else ''
+                    chance = f'<strong>{percentages[i]}%</strong>' if percentages else ''
                     price = ('<small>Kurs ' + f'{prices[i]:.2f}'.replace('.', ',') + '</small>') if prices else ''
-                    fields.append(f'<span><small>{name}</small>{chance}{price}</span>')
+                    leader = ' class="leading-outcome"' if percentages and percentages[i] == max(percentages) and percentages.count(percentages[i]) == 1 else ''
+                    fields.append(f'<span{leader}><small>{name}</small>{chance}{price}</span>')
                 caption = '<small>Szanse modelu · w zaokrągleniu</small>' if probabilities is not None else ''
                 compact_odds = caption + '<div class="card-odds" role="group" aria-label="Szanse i kursy">' + ''.join(fields) + '</div>'
             card.markdown(f'<div class="match-card"><div class="match-line">'
@@ -1253,7 +1257,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                         f'{score}'
                         f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
                         f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
-                        f'{compact_odds}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                        f'{compact_odds}{exact_score}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                         unsafe_allow_html=True)
         with analysis:
             actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)

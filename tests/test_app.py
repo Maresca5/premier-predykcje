@@ -107,6 +107,15 @@ class AppTests(unittest.TestCase):
             fetch.assert_called_once()
         app._market_fetch.clear()
 
+    def test_upcoming_card_orders_score_after_odds_and_handles_displayed_ties(self):
+        for chances, leaders in [((.399,.201,.400), 0), ((.17,.26,.57), 1)]:
+            with patch.object(app, 'goal_outcomes', return_value=chances):
+                test = AppTest.from_string("from test_app import render_sample; render_sample('TIMED')").run(timeout=30)
+                self.assertFalse(test.exception)
+                card = next(m.value for m in test.markdown if m.value.startswith('<div class="match-card"><div class="match-line">'))
+                self.assertLess(card.index('Szanse modelu'), card.index('Najczęstszy dokładny wynik'))
+                self.assertEqual(card.count('class="leading-outcome"'), leaders)
+
     def test_market_failure_keeps_forecast_and_caches_retry(self):
         app._market_fetch.clear()
         with patch.dict(app.os.environ, {'ODDS_API_KEY': 'fixture-only'}), \

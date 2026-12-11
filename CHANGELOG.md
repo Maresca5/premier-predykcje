@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-11
+- Na karcie przyszłego meczu wyróżniono szanse 1X2 i umieszczono dokładny wynik niżej. Pasek prowadzi bezpośrednio do prognoz zdarzeń.
 - W Historii spotkania jeden selektor przełącza rozkłady, a tabela porównuje procenty obu ekip z osobnymi liczebnościami.
 - W Drużynach usunięto pusty nagłówek tabeli i rozdzielono obserwowane częstości od porównania goli z modelem Poissona.
 - Uproszczona tabela ligi pokazuje mały herb obok nazwy klubu, gdy dostępny jest jego identyfikator.
