@@ -195,6 +195,19 @@ class AppTests(unittest.TestCase):
             self.assertIn('Brak danych · n = 0', render.call_args.args[0])
             self.assertIn('<td>—</td>', render.call_args.args[0])
 
+    def test_recent_filter_precedes_limit(self):
+        games = sample_games()
+        home = app.recent_table(games, 'Alpha', venue='Dom')
+        self.assertEqual(len(home), 5)
+        self.assertEqual(home.Miejsce.tolist(), ['Dom'] * 5)
+        self.assertTrue(set(home.Data) - set(app.recent_table(games, 'Alpha').Data))
+        self.assertTrue(pd.to_datetime(home.Data, dayfirst=True).is_monotonic_decreasing)
+        with patch.object(app.st, 'caption') as caption:
+            app.render_recent(games.iloc[:1], 'Alpha', 'Dom')
+            caption.assert_called_with('Liczba dostępnych meczów: 1')
+            app.render_recent(games.iloc[:1], 'Alpha', 'Wyjazd')
+            caption.assert_called_with('Brak rozegranych meczów dla tego wyboru.')
+
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():

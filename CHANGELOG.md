@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-11
+- Ostatnie mecze można filtrować według miejsca rozegrania w Drużynach i w statystykach spotkania.
 - Na karcie przyszłego meczu wyróżniono szanse 1X2 i umieszczono dokładny wynik niżej. Pasek prowadzi bezpośrednio do prognoz zdarzeń.
 - W Historii spotkania jeden selektor przełącza rozkłady, a tabela porównuje procenty obu ekip z osobnymi liczebnościami.
 - W Drużynach usunięto pusty nagłówek tabeli i rozdzielono obserwowane częstości od porównania goli z modelem Poissona.

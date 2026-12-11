@@ -478,8 +478,13 @@ def form_badges(value):
     return ''.join(f'<span class="form-badge" style="background:{colors[x]}">{x}</span>' for x in value)
 
 
-def recent_table(df, team, n=5):
-    games = team_matches(df, team).head(n).copy()
+def recent_table(df, team, n=5, venue='Ogółem'):
+    games = team_matches(df, team)
+    if venue == 'Dom':
+        games = games[games.HomeTeam == team]
+    elif venue == 'Wyjazd':
+        games = games[games.AwayTeam == team]
+    games = games.head(n)
     home = games.HomeTeam == team
     gf, ga = np.where(home, games.FTHG, games.FTAG), np.where(home, games.FTAG, games.FTHG)
     return pd.DataFrame({'Data': games.Date.dt.strftime('%d.%m.%Y'), 'Rywal': np.where(home, games.AwayTeam, games.HomeTeam),
@@ -585,12 +590,17 @@ def comparison(df, h, a):
     st.markdown('<div class="compare">' + ''.join(result) + '</div>', unsafe_allow_html=True)
 
 
-def render_recent(df, team):
+def render_recent(df, team, venue='Ogółem'):
     rows = []
-    for x in recent_table(df,team).itertuples(index=False, name=None):
+    for x in recent_table(df, team, venue=venue).itertuples(index=False, name=None):
         dt,opponent,venue,score,result = x
         rows.append(f'<div class="mini-match"><small>{dt}</small><b>{escape(opponent)}</b><small>{venue}</small><b>{score}</b>{form_badges(result)}</div>')
-    st.markdown('<div class="compare">' + (''.join(rows) or 'Brak wcześniejszych meczów') + '</div>', unsafe_allow_html=True)
+    if not rows:
+        st.caption('Brak rozegranych meczów dla tego wyboru.')
+        return
+    if len(rows) < 5:
+        st.caption(f'Liczba dostępnych meczów: {len(rows)}')
+    st.markdown('<div class="compare">' + ''.join(rows) + '</div>', unsafe_allow_html=True)
 
 
 def narrative(df, team):
@@ -1222,6 +1232,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
               'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie', 'PAUSED':'Przerwa',
               'SUSPENDED':'Wstrzymany', 'CANCELLED':'Odwołany', 'AWARDED':'Walkower'}.get(row.Status, row.Status or '—')
+    identity = int(row.FixtureID) if pd.notna(row.FixtureID) else (h, a, row.Data.isoformat())
     card = st.empty()
     if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
         if row.Unmapped:
@@ -1274,10 +1285,13 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
             st.markdown(f'**{escape(h)} · {escape(a)}**')
             st.caption('Średnie z bieżącego sezonu, przed datą spotkania.')
             comparison(before,h,a)
-            for col, club in zip(st.columns(2), [h,a]):
+            mode = st.radio('Ostatnie mecze przed spotkaniem',
+                            ['Ogółem', 'Gospodarz u siebie / Gość na wyjeździe'],
+                            horizontal=True, key=f'recent_{code}_{identity}')
+            for col, club, venue in zip(st.columns(2), [h,a], ['Dom', 'Wyjazd']):
                 with col:
                     st.markdown(f'**{escape(club)}**')
-                    render_recent(before, club)
+                    render_recent(before, club, venue if mode != 'Ogółem' else mode)
         with ctx:
             st.markdown('**Tabela przed meczem**')
             compact_standings(table(before, standings.Drużyna.tolist()), [h, a])
@@ -1299,7 +1313,6 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                     st.markdown(f'**{escape(club)}**')
                     club_statistics(before, club, tau)
             st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
-            identity = int(row.FixtureID) if pd.notna(row.FixtureID) else (h, a, row.Data.isoformat())
             render_history_charts(before, h, a, f'history_{code}_{identity}')
             if row.Status == 'FINISHED':
                 render_score_review(before, row)
@@ -1437,7 +1450,8 @@ def main():
         st.caption('Średnie ważone z maksymalnie 10 meczów domowych / wyjazdowych, tylko bieżący sezon.')
         club_statistics(current, team, tau)
         st.subheader('Ostatnie mecze — bieżący sezon')
-        render_recent(current,team)
+        venue = st.radio('Miejsce rozegrania', ['Ogółem', 'Dom', 'Wyjazd'], horizontal=True)
+        render_recent(current, team, venue)
         metric = st.selectbox('Historyczny rozkład statystyki', list(stat_values(current,team).columns))
         display_distribution(current,team,metric)
         distribution = goal_distribution(current, team, tau)
