@@ -41,6 +41,7 @@ CSS = """
 h1,h2,h3 { letter-spacing: -.025em; }
 .hero { border:1px solid var(--card-border);border-left:4px solid #4caf50;border-radius:12px;padding:18px 22px;background:var(--card-bg);color:var(--card-text);display:flex;align-items:center;gap:14px; }
 .hero img { width:48px;height:48px;object-fit:contain; }
+.hero img.premier-league-logo { background-color:light-dark(transparent,#ece9ef); }
 .hero strong { font-size:1.55rem; }
 .hero small { display:block;color:var(--card-muted); }
 .match-card { background:var(--card-bg);color:var(--card-text);border:1px solid var(--card-border);border-radius:10px;padding:12px; }
@@ -1318,7 +1319,8 @@ def main():
     logo = ("https://a.espncdn.com/i/leaguelogos/soccer/500/11.png" if code == "N1"
             else f"https://crests.football-data.org/{LEAGUE_ICONS[code]}.png")
     freshness = f' · Ostatni wynik {current.Date.max():%d.%m.%Y}' if not current.empty else ''
-    st.markdown(f'<div class="hero"><img src="{logo}" alt="">'
+    logo_class = ' class="premier-league-logo"' if code == 'E0' else ''
+    st.markdown(f'<div class="hero"><img{logo_class} src="{logo}" alt="">'
                 f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów{freshness}</small></div></div>', unsafe_allow_html=True)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
