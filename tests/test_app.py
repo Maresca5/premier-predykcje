@@ -51,7 +51,7 @@ class AppTests(unittest.TestCase):
                     f'from test_app import render_sample\nrender_sample({status!r})'
                 ).run(timeout=25)
                 self.assertFalse(test.exception)
-                self.assertEqual(len(test.get('plotly_chart')), 3)
+                self.assertEqual(len(test.get('plotly_chart')), 4)
                 markup = '\n'.join(item.value for item in test.markdown if '<style>' not in item.value)
                 self.assertIn('forecast-grid', markup)
                 if status == 'TIMED':
@@ -157,6 +157,21 @@ class AppTests(unittest.TestCase):
         self.assertIn('7.png', html)
         self.assertIn('A &amp; B', html)
         self.assertIn('&lt;Club&gt;', html)
+
+    def test_team_history_headers_and_sparse_distribution(self):
+        games = sample_games()
+        with patch.object(app.st, 'markdown') as render:
+            app.club_statistics(games, 'Alpha', 30)
+            html = render.call_args.args[0]
+            self.assertEqual(html.count('<th>'), 3)
+            self.assertNotIn('Miejsce', html)
+            app.display_distribution(games.assign(HC=1, AC=41), 'Alpha', 'Rzuty rożne')
+            bars = render.call_args.args[0]
+            self.assertIn('>41</span>', bars)
+            self.assertEqual(bars.count('50.0%'), 2)
+        with patch.object(app.st, 'caption') as caption:
+            app.display_distribution(games.assign(HC=None, AC=None), 'Alpha', 'Rzuty rożne')
+            caption.assert_called_once_with('Brak danych dla tej statystyki.')
 
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()

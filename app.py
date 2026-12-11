@@ -156,6 +156,11 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .mobile-table th { font-weight:650; }
 .standing-club { display:flex; align-items:center; gap:5px; }
 .standing-club img { flex:none; width:18px; height:18px; object-fit:contain; }
+.history-bars { padding:8px 0; font-size:.875rem; font-variant-numeric:tabular-nums; }
+.history-labels { display:flex; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.history-bar { display:grid; grid-template-columns:3ch minmax(0,1fr) 7ch; gap:8px; align-items:center; }
+.history-bar > :last-child { text-align:right; }
+.history-track i { display:block; height:9px; background:var(--ui-green); }
 </style>
 """
 
@@ -521,7 +526,7 @@ def compact_standings(standings, clubs=None, ids=None):
 
 def club_statistics(games, club, tau):
     rows = team_summary(games, club, tau).set_index('Miejsce').T.rename_axis('Statystyka')
-    compact_table(rows.reset_index())
+    compact_table(rows.rename_axis(columns=None).reset_index())
 
 
 def meeting_results(games):
@@ -619,7 +624,14 @@ def display_distribution(df, club, metric):
     st.markdown(f'<div class="stats-grid"><div class="stats-tile"><small>Średnia historyczna</small><strong>{avg:.2f}</strong></div>'
                 f'<div class="stats-tile"><small>Liczba meczów</small><strong>{n}</strong></div>'
                 f'<div class="stats-tile"><small>Błąd standardowy średniej</small><strong>{f"{se:.2f}" if pd.notna(se) else "—"}</strong></div></div>',unsafe_allow_html=True)
-    st.bar_chart(dist)
+    maximum = dist.iloc[:, 0].max()
+    bars = []
+    for value, share in dist.iloc[:, 0].items():
+        bars.append(f'<div class="history-bar"><span>{escape(str(value))}</span>'
+                    f'<span class="history-track"><i style="width:{100 * share / maximum:.6f}%"></i></span>'
+                    f'<span>{share:.1f}%</span></div>')
+    st.markdown(f'<div class="history-bars"><div class="history-labels"><b>{escape(metric)}</b>'
+                '<b>Odsetek meczów [%]</b></div>' + ''.join(bars) + '</div>', unsafe_allow_html=True)
     st.caption('Częstości w rozegranych meczach. Błąd standardowy opisuje zmienność estymowanej średniej, nie pewność wyniku przyszłego spotkania.')
 
 
@@ -1406,9 +1418,18 @@ def main():
         display_distribution(current,team,metric)
         distribution = goal_distribution(current, team, tau)
         if not distribution.empty:
-            st.subheader('Rozkład goli w rozegranych meczach')
-            st.caption('Porównanie częstości historycznych (%) z opisowym modelem Poissona. Nie jest to prognoza konkretnego meczu.')
-            st.bar_chart(distribution)
+            with st.expander('Rozkład goli · porównanie z Poissonem'):
+                st.caption('Słupki: rozegrane mecze. Linia z punktami: opisowy model Poissona dla tego klubu.')
+                chart = go.Figure()
+                chart.add_bar(x=distribution.index, y=distribution['Zaobserwowane'], name='Rozegrane mecze',
+                              marker_color='#52887c')
+                chart.add_scatter(x=distribution.index, y=distribution['Model Poissona'], name='Model Poissona',
+                                  mode='lines+markers', line=dict(color='#a26935', width=3), marker_size=7)
+                chart.update_layout(height=260, showlegend=False, margin=dict(l=0, r=10, b=0, t=10),
+                                    xaxis=dict(title='Gole zdobyte', type='category', tickangle=0, automargin=True),
+                                    yaxis=dict(title='Odsetek meczów [%]', rangemode='tozero', automargin=True))
+                st.plotly_chart(chart, use_container_width=True, config={'displayModeBar': False},
+                                key='team_goal_history')
     with h2h:
         left, right = st.columns(2)
         a = left.selectbox('Pierwszy klub', roster, key='h2h_a')

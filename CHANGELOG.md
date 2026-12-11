@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-11
+- W Drużynach usunięto pusty nagłówek tabeli i rozdzielono obserwowane częstości od porównania goli z modelem Poissona.
 - Uproszczona tabela ligi pokazuje mały herb obok nazwy klubu, gdy dostępny jest jego identyfikator.
 - Zapamiętywanie kolejki według ligi i sezonu, niezależne suwaki spotkań, obsługa dat ze strefą oraz ostrożne dopasowanie powtórnych spotkań do CSV.
 - Dodano walidator porównujący warianty goli i rożnych na wspólnych meczach oraz wyniki późniejszej próby trzech lig w VALIDATION.md.
