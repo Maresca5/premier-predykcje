@@ -161,6 +161,11 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .history-bar { display:grid; grid-template-columns:3ch minmax(0,1fr) 7ch; gap:8px; align-items:center; }
 .history-bar > :last-child { text-align:right; }
 .history-track i { display:block; height:9px; background:var(--ui-green); }
+.match-history-shares { table-layout:fixed; }
+.match-history-shares th:first-child { width:4em; }
+.match-history-shares small { display:block; font-size:.75rem; font-weight:400; }
+.match-history-shares td { font-variant-numeric:tabular-nums; }
+.match-history-shares td span { display:block; height:4px; background:var(--ui-green); }
 </style>
 """
 
@@ -678,21 +683,35 @@ def historical_count_chart(df, h, a, metric):
     return chart, counts
 
 
-def render_history_charts(df, h, a):
-    st.caption('Rozkłady z rzeczywiście rozegranych spotkań bieżącego sezonu. Wysokość słupka oznacza liczbę meczów, nie prognozę.')
-    metrics = [('⚽ Gole', 'Gole zdobyte'), ('🚩 Rożne','Rzuty rożne'), ('🟨 Kartki','Żółte kartki'), ('🎯 Celne strzały','Celne strzały')]
-    for tab, (_, metric) in zip(st.tabs([x[0] for x in metrics]), metrics):
-        with tab:
-            chart, counts = historical_count_chart(df,h,a,metric)
-            if chart.empty:
-                st.info('Brak rozegranych meczów z kompletnymi danymi dla tej statystyki.')
+def render_history_charts(df, h, a, widget_key):
+    metric = st.selectbox('Statystyka historyczna',
+                          ['Gole zdobyte', 'Rzuty rożne', 'Żółte kartki', 'Celne strzały'], key=widget_key)
+    st.caption('Bieżący sezon przed spotkaniem. Odsetek meczów z daną liczbą zdarzeń, osobno dla każdej drużyny.')
+    chart, counts = historical_count_chart(df, h, a, metric)
+    if chart.empty:
+        st.info('Brak danych dla obu drużyn (n = 0).')
+        return
+    headers = []
+    for club in (h, a):
+        n, mean, sd = counts.get(club, (0, None, None))
+        summary = 'Brak danych · n = 0'
+        if n:
+            spread = f'{sd:.2f}' if pd.notna(sd) else '—'
+            summary = f'n = {n}<br>Śr. {mean:.2f} · odch. {spread}'
+        headers.append(f'<th scope="col">{escape(club)}<small>{summary}</small></th>')
+    rows = []
+    for value, frequencies in chart.iterrows():
+        cells = []
+        for club in (h, a):
+            if club not in counts:
+                cells.append('<td>—</td>')
                 continue
-            blocks = []
-            for club, (n,avg,sd) in counts.items():
-                variability = f'{sd:.2f}' if pd.notna(sd) else '—'
-                blocks.append(f'<div class="stats-tile"><small>{escape(club)} · {n} meczów</small><strong>{avg:.2f}</strong><small>Średnia · odchylenie: {variability}</small></div>')
-            st.markdown('<div class="stats-grid">'+''.join(blocks)+'</div>',unsafe_allow_html=True)
-            st.bar_chart(chart)
+            share = 100 * frequencies[club] / counts[club][0]
+            cells.append(f'<td>{share:.1f}%<span style="width:{share:.5f}%"></span></td>')
+        rows.append(f'<tr><th scope="row">{value}</th>{"".join(cells)}</tr>')
+    st.markdown('<table class="mobile-table match-history-shares"><thead><tr><th scope="col">Liczba</th>'
+                + ''.join(headers) + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table>',
+                unsafe_allow_html=True)
 
 
 def render_score_review(df, row):
@@ -1276,7 +1295,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                     st.markdown(f'**{escape(club)}**')
                     club_statistics(before, club, tau)
             st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
-            render_history_charts(before,h,a)
+            identity = int(row.FixtureID) if pd.notna(row.FixtureID) else (h, a, row.Data.isoformat())
+            render_history_charts(before, h, a, f'history_{code}_{identity}')
             if row.Status == 'FINISHED':
                 render_score_review(before, row)
 

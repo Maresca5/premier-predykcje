@@ -173,6 +173,19 @@ class AppTests(unittest.TestCase):
             app.display_distribution(games.assign(HC=None, AC=None), 'Alpha', 'Rzuty rożne')
             caption.assert_called_once_with('Brak danych dla tej statystyki.')
 
+    def test_match_history_shares_distinguish_missing_and_zero(self):
+        games = sample_games().iloc[:2].copy()
+        games['HC'] = [0, 2]
+        games['AC'] = [np.nan, 1]
+        with patch.object(app.st, 'selectbox', return_value='Rzuty rożne'), patch.object(app.st,'markdown') as render:
+            app.render_history_charts(games, 'Alpha', 'Beta', 'test')
+            html = render.call_args.args[0]
+            for text in ('50.0%', '100.0%', '0.0%', 'n = 1', 'n = 2', 'scope="row">0'):
+                self.assertIn(text, html)
+            app.render_history_charts(games, 'Alpha', 'Missing', 'test')
+            self.assertIn('Brak danych · n = 0', render.call_args.args[0])
+            self.assertIn('<td>—</td>', render.call_args.args[0])
+
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():
