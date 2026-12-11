@@ -147,6 +147,17 @@ class AppTests(unittest.TestCase):
             self.assertIsNone(observation(path, 'PL/2', past, {'Gole': [1, 1]}))
             self.assertIsNone(observation(path, 'PL/1', past))
 
+    def test_compact_standings_escape_club_names_and_skip_missing_crests(self):
+        standings = app.table(sample_games(), ['Alpha', 'Beta']).replace({'Alpha': 'A & B', 'Beta': '<Club>'})
+        with patch.object(app.st, 'markdown') as render:
+            app.compact_standings(standings, ids={'A & B': 7})
+        html = render.call_args.args[0]
+        self.assertEqual(html.count('<img '), 1)
+        self.assertEqual(html.count('<th scope="col">'), 5)
+        self.assertIn('7.png', html)
+        self.assertIn('A &amp; B', html)
+        self.assertIn('&lt;Club&gt;', html)
+
     def test_threshold_changes_probability_in_manual_view(self):
         test = AppTest.from_string('from test_app import render_sample\nrender_sample(None)').run()
         def chance():

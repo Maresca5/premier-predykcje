@@ -154,6 +154,8 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .mobile-table { width:100%; border-collapse:collapse; font-size:.875rem; }
 .mobile-table td,.mobile-table th { padding:7px 4px; border-bottom:1px solid var(--card-border); text-align:left; overflow-wrap:anywhere; }
 .mobile-table th { font-weight:650; }
+.standing-club { display:flex; align-items:center; gap:5px; }
+.standing-club img { flex:none; width:18px; height:18px; object-fit:contain; }
 </style>
 """
 
@@ -500,11 +502,21 @@ def compact_table(frame):
                               na_rep='—', float_format=lambda v: f'{v:g}'), unsafe_allow_html=True)
 
 
-def compact_standings(standings, clubs=None):
+def compact_standings(standings, clubs=None, ids=None):
     rows = standings.assign(Poz=range(1, len(standings) + 1))
     if clubs is not None:
         rows = rows[rows.Drużyna.isin(clubs)]
-    compact_table(rows[['Poz', 'Drużyna', 'M', 'RG', 'Pkt']].rename(columns={'Poz': 'Poz.'}))
+    rows = rows[['Poz', 'Drużyna', 'M', 'RG', 'Pkt']].rename(columns={'Poz': 'Poz.'})
+    if ids is None:
+        compact_table(rows)
+        return
+    body = []
+    for pos, club, played, difference, points in rows.itertuples(index=False, name=None):
+        name = f'<span class="standing-club">{crest(ids.get(club))}<span>{escape(club)}</span></span>'
+        body.append(f'<tr><td>{pos}</td><td>{name}</td><td>{played}</td><td>{difference}</td><td>{points}</td></tr>')
+    headers = ''.join(f'<th scope="col">{col}</th>' for col in rows.columns)
+    st.markdown(f'<table class="mobile-table"><thead><tr>{headers}</tr></thead>'
+                f'<tbody>{"".join(body)}</tbody></table>', unsafe_allow_html=True)
 
 
 def club_statistics(games, club, tau):
@@ -1380,7 +1392,7 @@ def main():
             forecasts = match_forecasts(all_games, home, away, kickoff, tau)
             render_match_forecast(forecasts, home, away, kickoff)
     with overview:
-        compact_standings(standings)
+        compact_standings(standings, ids=ids)
         with st.expander('Pełna tabela ligowa'):
             render_standings(standings, ids)
     with teams:
