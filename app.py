@@ -1,6 +1,4 @@
 """Football Analytics — samodzielna aplikacja Streamlit do analizy sportowej."""
-import json
-from pathlib import Path
 import sqlite3
 from forecast_store import ForecastDatabaseError, observation, postgres_observation
 import os
@@ -1025,28 +1023,6 @@ def match_summary(forecasts, before, home, away):
     }
 
 
-@st.cache_data(show_spinner=False)
-def xg_example_html():
-    source = '<a href="https://github.com/fm-devlab/11footy-dataset/releases/tag/11footy-2026-11-10">11footy</a>'
-    credit = f'{source} · <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a> · agregacja strzałów: Zipybets'
-    try:
-        data = json.loads(Path(__file__).with_name('xg_example.json').read_text(encoding='utf-8'))
-        example = data['example']
-        def pair(name):
-            home, away = example[name]
-            return f'{home:.2f} / {away:.2f}'.replace('.', ',')
-        body = (f'<p>Przykład historyczny · {escape(example["home"])} – {escape(example["away"])}'
-                f' · {escape(example["date"])}</p><p>Oczekiwane gole (gospodarze / goście)'
-                f'<br>Model odtworzony: <b>{pair("base")}</b>'
-                f'<br>Wariant z xG: <b>{pair("pilot")}</b></p>'
-                f'<p>20% wariantu pochodzi z jakości strzałów obu drużyn w ostatnich meczach domowych i wyjazdowych. '
-                f'Ostatni mecz użyty do sygnału xG: {escape(example["last_input"])}.</p>'
-                f'<p>Ostatni kompletny mecz xG w zbiorze: {escape(data["latest"])}.</p>')
-    except (OSError, ValueError, KeyError, TypeError):
-        body = '<p>Przykład historyczny jest niedostępny.</p>'
-    return f'<details><summary>Eksperyment xG · przykład historyczny</summary>{body}<p>{credit}</p></details>'
-
-
 def render_match_summary(forecasts, before, home, away):
     st.markdown('**Analiza i predykcja**')
     summary = match_summary(forecasts, before, home, away)
@@ -1240,8 +1216,6 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                 st.caption('Poniższe prognozy odtworzono obecną wersją modelu.')
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
                 render_match_summary(forecasts, before, h, a)
-            if code == 'E0':
-                st.markdown(xg_example_html(), unsafe_allow_html=True)
             forecast_panel = st.container()
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
