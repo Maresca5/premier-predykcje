@@ -167,3 +167,23 @@ Użyto dziewięciu istniejących plików z sezonów 2024/25, 2025/26 i 2026/27 d
 | goals | tau90 | 54 | 1.4269 | 0.5633 | 0.9454 | 0.5558 | 0.5185 |
 
 Dla rożnych obecny model ma MAE gospodarzy/gości 2.457/2.064, baza ligowa 2.498/2.110. Dla starego wariantu podział na strony nie istnieje. Wyniki według ligi i przedziały kalibracji drukuje CLI. Żaden wariant nie spełnił warunku wdrożenia.
+
+### Pilotaż xG Premier League
+
+Źródło: © 11footy, [wydanie 11footy-2026-11-10](https://github.com/fm-devlab/11footy-dataset/releases/tag/11footy-2026-11-10), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Zipybets agreguje strzały i udostępnia niekomercyjny przykład. Pobierz tylko plik ligi i użyj zatwierdzonych lokalnych CSV 2425-E0 i 2526-E0:
+
+```sh
+curl -fL https://github.com/fm-devlab/11footy-dataset/releases/download/11footy-2026-11-10/england.premier-league.csv.zip -o /tmp/pl-xg.zip
+python build_xg_pilot.py /tmp/pl-xg.zip /sciezka/do/csv xg_example.json
+```
+
+Importer sprawdza SHA-256. Sumuje wyłącznie unikalne śledzone strzały z kompletnym xG i sprawdza ich liczbę z sumą strzałów drużyny w warstwie feed. Brak śledzonych strzałów, również przy potencjalnym zerze, wyłącza stronę. Spośród 9600 rozegranych meczów 3874 spełniały warunki dla obu stron. Ostatni kompletny: 31.10.2026, ostatni rozegrany w zbiorze: 08.11.2026. Połączenie z CSV wymaga dokładnej daty i uporządkowanej pary po jawnych aliasach; niejednoznaczne klucze są pomijane.
+
+Ocena retrospektywna 2025/26 z rozgrzewką 2024/25. Obie strony mają strzały celne w 760/760 wierszy CSV. Przed każdą datą bierzemy ostatnie do pięciu meczów w odpowiedniej roli z 120 dni, minimum trzy i komplet xG we wszystkich. Dla gospodarzy średnia z xG zdobytych u siebie i oddanych przez gości na wyjazdach, symetrycznie dla gości. Stałe 80% obecnego modelu goli z dostępną historią + 20% sygnału xG, bez strojenia. Ta sama macierz wyników. Późniejsze korekty źródła są możliwe; nie mamy dat historycznej publikacji strzałów ani pełnej trzysezonowej rozgrzewki.
+
+| 15.08.2025–24.05.2026, wspólne 158/380 meczów | Log loss 1X2 | Brier 1X2 | MAE sumy goli |
+|---|---:|---:|---:|
+| Odtworzony model | 1,1376 | 0,6817 | 1,4353 |
+| Wariant xG | 1,1045 | 0,6654 | 1,3863 |
+
+222 mecze poza próbą. To pomiar na dostępnej podpróbie, bez niezależnego potwierdzenia poprawy. Panel pokazuje jeden zamrożony przykład (ostatni kwalifikujący się mecz w porządku data, gospodarz, gość). Archiwum źródłowe nie trafia do repozytorium. Aplikacja czyta wyłącznie mały lokalny wynik importu, bez dostępu sieciowego do 11footy. Wycofanie pilota: revert commitu wdrożenia.
