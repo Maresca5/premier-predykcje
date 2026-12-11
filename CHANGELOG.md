@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-11
+- Dodano walidator porównujący warianty goli i rożnych na wspólnych meczach oraz wyniki późniejszej próby trzech lig w VALIDATION.md.
 - Logo Premier League w nagłówku ma jasne matowe tło w ciemnym motywie.
 - Skrócono nawigację, przeniesiono podpis Football-Data.org do stopki i dostosowano tabele kolejki oraz ligi do wąskich ekranów.
 

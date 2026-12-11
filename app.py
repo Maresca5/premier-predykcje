@@ -745,7 +745,7 @@ def forecast_counts(history, home, away, kickoff, tau, columns):
     )
 
 
-def forecast_goals(history, home, away, kickoff, tau):
+def forecast_goals(history, home, away, kickoff, tau, *, use_form=True, small_sample_shrink=None):
     """Adapt the original venue, recent form and shots-on-target goal model."""
     games = history.loc[history.Date < kickoff.normalize()].dropna(subset=['FTHG', 'FTAG'])
     at_home = games[games.HomeTeam == home]
@@ -771,7 +771,9 @@ def forecast_goals(history, home, away, kickoff, tau):
         league_shots, team_shots = mean(games, shots), mean(attack, shots)
         if league_shots > 0 and np.isfinite(team_shots):
             attacking_rate = 0.70 * attacking_rate + 0.30 * team_shots * league_rate / league_shots
-        raw_rate = attacking_rate * mean(defence, goals) / league_rate * form_factor(team)
+        if small_sample_shrink is not None and min(len(attack), len(defence)) < 30:
+            shrink = small_sample_shrink
+        raw_rate = attacking_rate * mean(defence, goals) / league_rate * (form_factor(team) if use_form else 1.0)
         return float(np.clip((1 - shrink) * raw_rate + shrink * league_rate, 0.3, 4.5))
 
     return (
