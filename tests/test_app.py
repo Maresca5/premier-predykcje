@@ -169,6 +169,85 @@ class AppTests(unittest.TestCase):
         self.assertEqual(next(select for select in test.selectbox if select.label == 'Kolejka').value, 16)
         self.assertTrue(any('Zipybets · La Liga' in item.value for item in test.markdown))
 
+    def test_round_selection_survives_default_change_league_switch_and_option_removal(self):
+        test = AppTest.from_string("""
+from test_app import app, render_round_sample, patch
+import streamlit as st
+original = app.render_round
+def render(schedule, *args):
+    if st.session_state.get('remove'):
+        schedule = schedule[schedule.Kolejka != 8]
+    original(schedule, *args)
+with patch.object(app, 'render_round', render), patch.object(app, 'default_round', return_value=st.session_state.get('automatic', 16)):
+    render_round_sample()
+""").run(timeout=30)
+        def selected():
+            self.assertFalse(test.exception)
+            return next(s for s in test.selectbox if s.label == 'Kolejka')
+        self.assertEqual(selected().value, 16)
+        selected().set_value(8).run()
+        test.session_state['automatic'] = 17
+        test.run()
+        self.assertEqual(selected().value, 8)
+        test.sidebar.selectbox[0].set_value('La Liga').run()
+        self.assertEqual(selected().value, 17)
+        test.sidebar.selectbox[0].set_value('Premier League').run()
+        self.assertEqual(selected().value, 8)
+        test.session_state['remove'] = True
+        test.run()
+        self.assertEqual(selected().value, 17)
+
+    def test_same_pair_and_kickoff_independent_sliders(self):
+        test = AppTest.from_string("""
+from test_app import app, fixture, sample_games, pd, patch
+date = (pd.Timestamp.today().normalize() + pd.Timedelta(days=2)).isoformat() + 'Z'
+games = [dict(fixture(kickoff=date), id=i) for i in [42,43]]
+with patch.object(app,'load_results',return_value=(sample_games(),'')), patch.object(app,'load_fixtures',return_value=(games,'')):
+    app.main()
+""").run(timeout=30)
+        self.assertFalse(test.exception)
+        self.assertEqual(len(test.select_slider), 6)
+        test.select_slider(key='threshold_fixture_42_Rzuty rożne').set_value(12).run()
+        self.assertFalse(test.exception)
+        self.assertEqual(test.select_slider(key='threshold_fixture_42_Rzuty rożne').value, 12)
+        self.assertEqual(test.select_slider(key='threshold_fixture_43_Rzuty rożne').value, 10)
+
+    def test_paused_fixture_without_id_has_sliders_and_no_odds(self):
+        with patch.object(app, 'league_market') as load_odds:
+            test = AppTest.from_string("""
+from test_app import app, fixture, sample_games, pd, patch
+future = (pd.Timestamp.today().normalize() + pd.Timedelta(days=2)).isoformat() + 'Z'
+with patch.object(app,'load_results',return_value=(sample_games(),'')), patch.object(app,'load_fixtures',return_value=([dict(fixture('PAUSED', future), id=None)],'')):
+    app.main()
+""").run(timeout=30)
+            self.assertFalse(test.exception)
+            self.assertTrue(any('Przerwa' in m.value for m in test.markdown))
+            self.assertEqual(len(test.select_slider), 3)
+            load_odds.assert_not_called()
+
+    def test_aware_warsaw_handles_offsets_and_indexes(self):
+        dates = pd.DatetimeIndex(['2026-01-01 23:00', '2026-07-01 22:00'])
+        for values in [dates, dates.tz_localize('UTC').tz_convert('America/New_York')]:
+            self.assertEqual(app.warsaw_time(values).strftime('%d %H:%M %Z').tolist(),
+                             ['02 00:00 CET', '02 00:00 CEST'])
+            for value in values:
+                self.assertEqual(app.warsaw_time(value).hour, 0)
+
+    def test_finished_repeats_require_identifiable_csv_match(self):
+        source = app.clean_results(pd.DataFrame([dict(Date='10/09/2026', HomeTeam='Alpha',
+               AwayTeam='Beta', FTHG=1, FTAG=0, HC=6)]), 2026)
+        first = dict(fixture('FINISHED'), score={'fullTime': {'home':1,'away':0}})
+        second = dict(first, id=43, utcDate='2026-10-01T12:00:00Z')
+        for csv in [source, source.iloc[:0]]:
+            merged, *_ = app.merge_fixtures(csv, [first, second])
+            self.assertEqual(len(merged), 2)
+            if len(csv):
+                self.assertEqual(merged.iloc[0].HC, 6)
+        shifted = source.assign(Date=pd.Timestamp('2026-09-11'))
+        merged, *_ = app.merge_fixtures(shifted, [first, second])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged.iloc[0].HC, 6)
+
     def test_rescheduled_fixture_and_missing_date(self):
         current = sample_games()
         broken = {**fixture(kickoff=None), 'id': 43}

@@ -368,16 +368,27 @@ def merge_fixtures(current, matches, overrides=None):
                      'Status': m.get('status'), 'Wynik': f'{hg}:{ag}' if hg is not None and ag is not None else '—'})
         if (m.get('status') == 'FINISHED' and hg is not None and ag is not None
                 and all(team_id(m[field]) not in unresolved for field in ('homeTeam', 'awayTeam'))):
-            results.append({'Date': d.normalize(), 'HomeTeam': h, 'AwayTeam': a, 'FTHG': hg, 'FTAG': ag})
+            results.append({'FixtureID': m.get('id'), 'Date': d.normalize(), 'HomeTeam': h, 'AwayTeam': a, 'FTHG': hg, 'FTAG': ag})
     # CSV zawiera pełniejsze statystyki. API uzupełnia tylko brakujące wyniki.
     if results:
-        extra = pd.DataFrame(results).sort_values('Date', kind='stable').drop_duplicates(
-            ['HomeTeam', 'AwayTeam'], keep='last')
-        known = set(zip(current.HomeTeam, current.AwayTeam))
-        extra = extra[[pair not in known for pair in zip(extra.HomeTeam, extra.AwayTeam)]]
-        if not extra.empty:
-            extra = extra.reindex(columns=COLS)
-            current = pd.concat([current, extra], ignore_index=True).sort_values('Date')
+        known = {}
+        for game in current.itertuples():
+            known.setdefault((game.HomeTeam, game.AwayTeam), set()).add((game.Date, game.FTHG, game.FTAG))
+        additions = []
+        for pair, group in pd.DataFrame(results).groupby(['HomeTeam', 'AwayTeam'], sort=False):
+            csv_games = known.get(pair, set())
+            if len(group) == 1 or group.FixtureID.isna().any() or group.Date.duplicated().any():
+                if not csv_games:
+                    additions.append(group.sort_values('Date', kind='stable').tail(1))
+                continue
+            # Every CSV row must first be accounted for by an exact finished API record.
+            signatures = list(zip(group.Date, group.FTHG, group.FTAG))
+            if csv_games.issubset(signatures):
+                additions.append(group.loc[[item not in csv_games for item in signatures]])
+        if additions:
+            extra = pd.concat(additions).reindex(columns=COLS)
+            if not extra.empty:
+                current = pd.concat([current, extra], ignore_index=True).sort_values('Date')
     return current, pd.DataFrame(rows), sorted(roster | set(names.values())), sorted(missing, key=lambda x: x[1])
 
 
@@ -874,7 +885,8 @@ def format_typical_range(model):
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
-def render_match_forecast(forecasts, home, away, kickoff, market_visible=False):
+def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, fixture_id=None):
+    widget_id = f'fixture_{int(fixture_id)}' if pd.notna(fixture_id) else f'{home}_{away}_{kickoff.isoformat()}'
     st.markdown('**Oczekiwane zdarzenia**')
     tiles = []
     for label, estimate in forecasts.items():
@@ -920,14 +932,14 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False):
             threshold = st.select_slider(
                 'Próg łącznie (co najmniej)', options=options,
                 value=options[len(options) // 2],
-                key=f'threshold_{home}_{away}_{kickoff.isoformat()}_{label}')
+                key=f'threshold_{widget_id}_{label}')
             chance = match_model.sf(threshold - 1)
             st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance:.1%}</strong></div>', unsafe_allow_html=True)
             leaders = distribution['Model meczu'].nlargest(3)
             leader_text = ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items())
             st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
                             config={'displayModeBar': False},
-                            key=f'forecast_{home}_{away}_{kickoff.isoformat()}_{label}')
+                            key=f'forecast_{widget_id}_{label}')
             dispersion = ' Model rożnych uwzględnia większą zmienność.' if label == 'Rzuty rożne' and estimate[6] is not None else ''
             context = (f'Próba: {home_n} spotkań gospodarzy u siebie i {away_n} spotkań gości na wyjeździe. '
                        f'Średnia ligowa łącznie: {league_home + league_away:.1f}.')
@@ -1163,7 +1175,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
     elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
-              'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie'}.get(row.Status, row.Status or '—')
+              'POSTPONED':'Przełożony', 'IN_PLAY':'W trakcie', 'PAUSED':'Przerwa',
+              'SUSPENDED':'Wstrzymany', 'CANCELLED':'Odwołany', 'AWARDED':'Walkower'}.get(row.Status, row.Status or '—')
     card = st.empty()
     if row.Status in ('SCHEDULED', 'TIMED') and forecasts['Gole'] is None:
         if row.Unmapped:
@@ -1182,7 +1195,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
             forecast_panel = st.container()
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
-                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices))
+                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID)
             compact_odds = ''
             if probabilities is not None or prices:
                 fields = []
@@ -1200,12 +1213,15 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                         f'{compact_odds}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                         unsafe_allow_html=True)
         with analysis:
-            actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)]
-            if row.Status == 'FINISHED' and not actual.empty:
+            actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)
+                             & (current.Date == row.Data.normalize())]
+            if row.Status == 'FINISHED' and len(actual) == 1:
                 m = actual.iloc[-1]
                 details = [('Gole','FTHG','FTAG'), ('Strzały','HS','AS'), ('Celne strzały','HST','AST'),
                            ('Rożne','HC','AC'), ('Żółte kartki','HY','AY'), ('Czerwone kartki','HR','AR'), ('Faule','HF','AF')]
                 compact_table(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]))
+            elif row.Status == 'FINISHED':
+                st.caption('Brak jednoznacznie dopasowanych statystyk spotkania.')
             else:
                 st.caption('Statystyki tego spotkania pojawią się po jego zakończeniu. Poniżej porównanie rozegranych meczów obu drużyn.')
             st.markdown(f'**{escape(h)} · {escape(a)}**')
@@ -1242,7 +1258,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
 
 
 def warsaw_time(utc_time):
-    return utc_time.tz_localize('UTC').tz_convert('Europe/Warsaw')
+    return pd.to_datetime(utc_time, utc=True).tz_convert('Europe/Warsaw')
 
 
 def match_day_heading(day, today):
@@ -1277,8 +1293,16 @@ def render_round(schedule, current, history, standings, tau, code, year):
         return
     now = pd.Timestamp.now(tz='UTC').tz_localize(None)
     default = default_round(schedule, now)
-    selected = st.selectbox('Kolejka', rounds, index=rounds.index(default),
-                            key=f'round_{code}_{year}_{default}')
+    widget = f'round_{code}_{year}'
+    preference = f'selected_{widget}'
+    if st.session_state.get(preference) not in rounds:
+        st.session_state.pop(preference, None)
+    st.session_state[widget] = st.session_state.get(preference, default)
+
+    def remember_round():
+        st.session_state[preference] = st.session_state[widget]
+
+    selected = st.selectbox('Kolejka', rounds, key=widget, on_change=remember_round)
     games = schedule[schedule.Kolejka == selected].sort_values('Data')
     upcoming = games.Status.isin(['TIMED', 'SCHEDULED']) & (games.Data > now)
     snapshot = league_market(code) if upcoming.any() else None
