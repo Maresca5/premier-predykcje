@@ -939,11 +939,12 @@ def format_typical_range(model):
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
-def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, fixture_id=None):
+def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, fixture_id=None, card_visible=False):
     widget_id = f'fixture_{int(fixture_id)}' if pd.notna(fixture_id) else f'{home}_{away}_{kickoff.isoformat()}'
     st.markdown('**Oczekiwane zdarzenia**')
     tiles = []
-    for label, estimate in forecasts.items():
+    for label in ('Gole', 'Rzuty rożne', 'Żółte kartki'):
+        estimate = forecasts[label]
         total = f'{sum(estimate[:2]):.1f}' if estimate else '—'
         split = (f'1: {estimate[0]:.1f} · 2: {estimate[1]:.1f}') if estimate else 'Brak danych'
         tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
@@ -958,15 +959,14 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, 
             f'<div class="outcome"><small>{name}</small><strong>{probability:.1%}</strong></div>'
             for name, probability in zip(('Wygrana gospodarzy', 'Remis', 'Wygrana gości'), probabilities)
         )
-        if not market_visible:
+        if not market_visible and not card_visible:
             st.markdown(f'<div class="outcome-grid forecast-outcomes">{outcomes}</div>', unsafe_allow_html=True)
         scores = leading_scores(matrix)
         score_text = ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores)
-        st.markdown(f'<div class="match-detail-meta">Trzy najczęstsze wyniki: {score_text}'
-                    '<details><summary>O modelu</summary><p>Dixon–Coles. Prawdopodobieństwo dokładnego wyniku '
-                    'dotyczy jednej pary liczb goli.</p></details></div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="match-detail-meta">Trzy najczęstsze wyniki: {score_text}</div>', unsafe_allow_html=True)
 
-    for tab, (label, _, tail) in zip(st.tabs(list(forecasts)), FORECAST_METRICS):
+    ordered_metrics = sorted(FORECAST_METRICS, key=lambda item: ('Gole', 'Rzuty rożne', 'Żółte kartki').index(item[0]))
+    for tab, (label, _, tail) in zip(st.tabs([item[0] for item in ordered_metrics]), ordered_metrics):
         with tab:
             estimate = forecasts[label]
             if estimate is None:
@@ -1059,13 +1059,9 @@ def render_match_summary(forecasts, before, home, away):
     if summary is None:
         st.caption('Za mało danych do przygotowania analizy przedmeczowej.')
         return
-    st.markdown(
-        f'<div class="match-summary"><p>{escape(summary["text"])}</p>'
-        f'<div class="match-summary-bottom"><span>Najczęstszy dokładny wynik</span>'
-        f'<strong>{summary["score"]}</strong><small>{summary["score_probability"]:.1%} na dokładnie ten wynik</small></div>'
-        f'<small class="match-summary-note">{escape(summary["note"])}</small></div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown(f'<div class="match-summary"><p>{escape(summary["text"])}</p></div>',
+                unsafe_allow_html=True)
+
 
 
 def league_market(code):
@@ -1251,7 +1247,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None):
                 render_match_summary(forecasts, before, h, a)
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
-                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID)
+                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID, card_visible=probabilities is not None)
             compact_odds = ''
             if probabilities is not None or prices:
                 fields = []
@@ -1480,6 +1476,9 @@ def main():
                 with st.expander('Szczegółowe statystyki spotkań'):
                     st.dataframe(past[COLS[:9]], hide_index=True, use_container_width=True)
     with model:
+        st.subheader('Jak czytać prognozy')
+        st.write('Szansa wygranej obejmuje wszystkie zwycięskie wyniki. Najczęstszy dokładny wynik opisuje jedną parę liczb goli. Dlatego remis 1:1 może być najczęstszym wynikiem, gdy jedna drużyna jest faworytem 1X2.')
+        st.write('Suwak pokazuje szansę na co najmniej wybraną liczbę zdarzeń. Oczekiwana liczba jest średnią rozkładu. Historia opisuje rozegrane mecze, a prognoza dotyczy wskazanego spotkania.')
         st.subheader('Historyczne wyniki całej ligi')
         st.caption('Dopasowanie Poissona z korektą Dixon-Colesa do zakończonych spotkań bieżącego sezonu. Nie prognozuje konkretnego meczu.')
         result = historical_score_profile(current)

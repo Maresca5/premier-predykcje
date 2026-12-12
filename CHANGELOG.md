@@ -59,3 +59,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 - Przywrócono elementy starszego modelu wyniku w adaptacji Dixon–Colesa. Prognoza wykorzystuje formę, grę u siebie i na wyjeździe oraz dostępne strzały celne (`0135fe9`).
 - Dodano prognozę dokładnego wyniku do karty zaplanowanego meczu i wysunięto zakładkę prognoz przed statystyki historyczne (`cada229`).
 - Dodano prognozy przedmeczowe rożnych, żółtych kartek i goli, szanse wygranej i remisu, porównanie z modelem ligi oraz ręczny wybór pary przy braku terminarza (`9b87522`).
+
+## Lokalny etap odchudzenia Prognoz
+
+- Gole, rożne i kartki w tej kolejności. Usunięto dodatkowy blok 1X2 przy karcie i powtórzenie dokładnego wyniku w narracji. Wyjaśnienia przeniesiono do Modelu.
+- Zachowano dotychczasowe obramowanie lidera i reguły mapowania.

@@ -58,7 +58,8 @@ class AppTests(unittest.TestCase):
                     self.assertEqual(markup.count('Football data provided by the Football-Data.org API'), 1)
                     self.assertIn('Tabela przed meczem', markup)
                     self.assertIn('Najczęstszy dokładny wynik', markup)
-                    self.assertIn('na dokładnie ten wynik', markup)
+                    self.assertIn('Najczęstszy dokładny wynik', markup)
+                    self.assertNotIn('match-summary-bottom', markup)
                 elif status == 'FINISHED':
                     self.assertIn('3:2<small>Wynik końcowy', markup)
                 self.assertNotIn('range-chip', markup)
@@ -214,7 +215,7 @@ class AppTests(unittest.TestCase):
             line = next(m.value for m in test.markdown if 'class="compact-prob"' in m.value)
             return line.split('<strong>')[1].split('</strong>')[0]
         initial = chance()
-        test.select_slider[0].set_value(12).run()
+        next(s for s in test.select_slider if 'Gole' in s.key).set_value(5).run()
         self.assertFalse(test.exception)
         self.assertLess(float(chance()[:-1].replace(',', '.')), float(initial[:-1].replace(',', '.')))
 
