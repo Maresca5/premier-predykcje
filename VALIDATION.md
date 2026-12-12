@@ -167,3 +167,9 @@ Użyto dziewięciu istniejących plików z sezonów 2024/25, 2025/26 i 2026/27 d
 | goals | tau90 | 54 | 1.4269 | 0.5633 | 0.9454 | 0.5558 | 0.5185 |
 
 Dla rożnych obecny model ma MAE gospodarzy/gości 2.457/2.064, baza ligowa 2.498/2.110. Dla starego wariantu podział na strony nie istnieje. Wyniki według ligi i przedziały kalibracji drukuje CLI. Żaden wariant nie spełnił warunku wdrożenia.
+
+## Przegląd kolejki
+
+Testy w tests/test_round_review.py sprawdzają identyczność prawdopodobieństw trzech progów z rozkładami szczegółów, brak danych i 0%, filtrowanie statusów, wybór progu oraz współdzielenie prognoz z kartami. Przegląd nie wykonuje zapisów i nie pobiera kursów. Uwzględnia tylko przyszłe TIMED/SCHEDULED bez wyniku w wybranej kolejce. Pozostałe statusy są pomijane. Zwykły rerun nadal korzysta z dotychczasowej ścieżki kart i ich zapisów.
+
+Lokalnie Streamlit uruchomiono na kontrolnej parze Alpha–Beta. Dla 10+ rożnych przegląd i szczegóły pokazały 61,3%. Test przeglądarkowy obejmuje wybór progu, zwijanie/rozwijanie oraz szerokości 360/390 px w jasnym i ciemnym motywie.

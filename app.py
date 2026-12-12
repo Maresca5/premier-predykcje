@@ -31,6 +31,8 @@ LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1',
 
 CSS = """
 <style>
+.round-review td:first-child { white-space:normal; overflow-wrap:anywhere; }
+.round-review td:last-child { white-space:nowrap; text-align:right; }
 :root {
  --card-bg: color-mix(in srgb, currentColor 5%, transparent);
  --card-border: color-mix(in srgb, currentColor 20%, transparent);
@@ -1205,12 +1207,13 @@ def render_observation(row, forecasts, current, code):
 
 
 
-def render_match(row, current, history, standings, tau, code, snapshot=None):
+def render_match(row, current, history, standings, tau, code, snapshot=None, forecasts=None):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
     before = current[current.Date < row.Data.normalize()]
     h_html, a_html = escape(h), escape(a)
-    forecasts = match_forecasts(history, h, a, row.Data, tau)
+    if forecasts is None:
+        forecasts = match_forecasts(history, h, a, row.Data, tau)
     probabilities = None
     exact_score = ''
     final_label = '<small>Wynik końcowy</small>' if row.Status == 'FINISHED' else ''
@@ -1340,6 +1343,41 @@ def default_round(schedule, now):
     return finished.iloc[-1].Kolejka if not finished.empty else schedule.Kolejka.max()
 
 
+ROUND_THRESHOLDS = {
+    'Co najmniej 3 gole': ('Gole', 3),
+    'Co najmniej 10 rożnych': ('Rzuty rożne', 10),
+    'Co najmniej 4 żółte kartki': ('Żółte kartki', 4),
+}
+
+
+def threshold_probability(label, estimate, threshold):
+    if estimate is None:
+        return None
+    distribution = (goal_total_distribution(score_matrix(*estimate[:2])) if label == 'Gole'
+                    else forecast_count_model(label, estimate))
+    return float(distribution.sf(threshold - 1))
+
+
+def render_round_review(games, forecasts, key):
+    with st.expander('Przegląd kolejki', expanded=False):
+        st.caption('Tylko zaplanowane mecze wybranej kolejki przed rozpoczęciem. '
+                   'Suma zdarzeń obu drużyn. Brak danych oznacza brak prognozy.')
+        if games.empty:
+            st.caption('Brak nadchodzących zaplanowanych meczów w tej kolejce.')
+            return
+        choice = st.selectbox('Wspólny próg', list(ROUND_THRESHOLDS), key=key)
+        label, threshold = ROUND_THRESHOLDS[choice]
+        rows = []
+        for row in games.itertuples():
+            chance = threshold_probability(label, forecasts[row.Index][label], threshold)
+            value = f'{chance:.1%}'.replace('.', ',') if chance is not None else 'Brak danych'
+            pair = f'{row.Gospodarz} – {row.Gość}'
+            rows.append(f'<tr><td>{escape(pair)}</td><td>{value}</td></tr>')
+        st.markdown('<table class="mobile-table round-review"><thead><tr>'
+                    '<th scope="col">Mecz</th><th scope="col">Szansa</th></tr></thead><tbody>'
+                    + ''.join(rows) + '</tbody></table>', unsafe_allow_html=True)
+
+
 def render_round(schedule, current, history, standings, tau, code, year):
     if schedule.empty:
         st.info('Terminarz jest niedostępny. Możesz wybrać drużyny ręcznie.')
@@ -1360,14 +1398,19 @@ def render_round(schedule, current, history, standings, tau, code, year):
         st.session_state[preference] = st.session_state[widget]
 
     selected = st.selectbox('Kolejka', rounds, key=widget, on_change=remember_round)
-    games = schedule[schedule.Kolejka == selected].sort_values('Data')
+    games = schedule[schedule.Kolejka == selected].sort_values('Data').reset_index(drop=True)
     upcoming = games.Status.isin(['TIMED', 'SCHEDULED']) & (games.Data > now)
+    candidates = games.loc[upcoming & (games.Wynik == '—')]
+    forecasts = {row.Index: match_forecasts(history, row.Gospodarz, row.Gość, row.Data, tau)
+                 for row in candidates.itertuples()}
+    render_round_review(candidates, forecasts, f'review_{code}_{year}_{selected}')
     snapshot = league_market(code) if upcoming.any() else None
     today = warsaw_time(now).date()
     for day, group in games.groupby(warsaw_time(pd.DatetimeIndex(games.Data)).date, sort=True):
         st.markdown(f'<div class="date-bar" role="heading" aria-level="3">{match_day_heading(day, today)}</div>', unsafe_allow_html=True)
-        for row in group.itertuples(index=False):
-            render_match(row, current, history, standings, tau, code, snapshot)
+        for row in group.itertuples():
+            render_match(row, current, history, standings, tau, code, snapshot,
+                         forecasts=forecasts.get(row.Index))
 
 
 def attribution():

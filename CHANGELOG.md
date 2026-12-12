@@ -64,3 +64,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 - Gole, rożne i kartki w tej kolejności. Usunięto dodatkowy blok 1X2 przy karcie i powtórzenie dokładnego wyniku w narracji. Wyjaśnienia przeniesiono do Modelu.
 - Zachowano dotychczasowe obramowanie lidera i reguły mapowania.
+
+## Przegląd kolejki
+
+- Opcjonalny, domyślnie zwinięty przegląd nad kartami pokazuje jeden wspólny próg goli, rożnych lub kartek dla przyszłych zaplanowanych meczów.
+- Prognozy są współdzielone z kartami. Braki pozostają jawne. Przegląd nie odczytuje kursów ani nie zapisuje obserwacji.
