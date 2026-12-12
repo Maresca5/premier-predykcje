@@ -941,7 +941,16 @@ def format_typical_range(model):
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
 
 
-def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, fixture_id=None, card_visible=False):
+def league_threshold_counts(league_results, kickoff, fields, threshold):
+    # Season results contain dates, not reliable finish times. Exclude the whole match day.
+    match_day = warsaw_time(kickoff).tz_localize(None).normalize()
+    prior = league_results.loc[league_results.Date < match_day, list(fields)].dropna()
+    totals = prior.sum(axis=1)
+    return int(totals.ge(threshold).sum()), len(totals)
+
+
+def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
+                          fixture_id=None, card_visible=False, league_results=None):
     widget_id = f'fixture_{int(fixture_id)}' if pd.notna(fixture_id) else f'{home}_{away}_{kickoff.isoformat()}'
     st.markdown('**Oczekiwane zdarzenia**')
     tiles = []
@@ -968,7 +977,7 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, 
         st.markdown(f'<div class="match-detail-meta">Trzy najczęstsze wyniki: {score_text}</div>', unsafe_allow_html=True)
 
     ordered_metrics = sorted(FORECAST_METRICS, key=lambda item: ('Gole', 'Rzuty rożne', 'Żółte kartki').index(item[0]))
-    for tab, (label, _, tail) in zip(st.tabs([item[0] for item in ordered_metrics]), ordered_metrics):
+    for tab, (label, fields, tail) in zip(st.tabs([item[0] for item in ordered_metrics]), ordered_metrics):
         with tab:
             estimate = forecasts[label]
             if estimate is None:
@@ -991,6 +1000,12 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False, 
                 key=f'threshold_{widget_id}_{label}')
             chance = match_model.sf(threshold - 1)
             st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance:.1%}</strong></div>', unsafe_allow_html=True)
+            if league_results is not None:
+                hits, sample = league_threshold_counts(league_results, kickoff, fields, threshold)
+                if sample:
+                    st.caption(f'W tej lidze przed meczem: {hits / sample:.0%} · {hits} z {sample} spotkań w tym sezonie.')
+                else:
+                    st.caption('W tej lidze przed meczem: brak danych dla tej statystyki.')
             leaders = distribution['Model meczu'].nlargest(3)
             leader_text = ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items())
             st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
@@ -1250,7 +1265,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                 render_match_summary(forecasts, before, h, a)
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
-                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID, card_visible=probabilities is not None)
+                render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID,
+                                      card_visible=probabilities is not None, league_results=current)
             compact_odds = ''
             if probabilities is not None or prices:
                 fields = []
@@ -1478,7 +1494,7 @@ def main():
             kickoff = st.date_input('Data spotkania', value=date.today(), min_value=date.today())
             kickoff = pd.Timestamp(kickoff)
             forecasts = match_forecasts(all_games, home, away, kickoff, tau)
-            render_match_forecast(forecasts, home, away, kickoff)
+            render_match_forecast(forecasts, home, away, kickoff, league_results=current)
     with overview:
         compact_standings(standings, ids=ids)
         with st.expander('Pełna tabela ligowa'):

@@ -69,3 +69,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 - Opcjonalny, domyślnie zwinięty przegląd nad kartami pokazuje jeden wspólny próg goli, rożnych lub kartek dla przyszłych zaplanowanych meczów.
 - Prognozy są współdzielone z kartami. Braki pozostają jawne. Przegląd nie odczytuje kursów ani nie zapisuje obserwacji.
+
+## Tło ligowe pod suwakami
+
+- Szansa modelu dla goli, rożnych i żółtych kartek ma obok zaobserwowaną częstość tego samego progu i liczebność próby z bieżącego sezonu.
+- Próba nie obejmuje dnia meczu ani spotkań z niepełną statystyką. Model, karta główna i Przegląd kolejki pozostały bez zmian.
