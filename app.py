@@ -156,6 +156,16 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .card-chances-label + .card-odds strong { font-size:1.27rem; font-weight:700; }
 .card-chances-label + .card-odds > .leading-outcome strong { font-weight:800; }
 .market-grid .outcome small, .match-card > small {color:light-dark(#424b47,#d6ded9);}
+.context-signals { display:grid; gap:7px; margin:4px 0 7px; }
+.context-signal { background:var(--card-bg); color:var(--card-text);
+ border:1px solid var(--card-border); border-left:3px solid var(--ui-green);
+ border-radius:8px; padding:9px 10px; min-width:0; }
+.context-signal-title { display:block; font-size:.86rem; overflow-wrap:anywhere; }
+.context-signal-scope { display:block; font-size:.73rem; color:var(--card-muted); }
+.context-signal-values { display:flex; flex-wrap:wrap; gap:3px 14px; margin-top:5px;
+ font-size:.76rem; font-variant-numeric:tabular-nums; }
+.context-signal-values strong { font-size:.85rem; }
+.context-signal-values small { color:var(--card-muted); font-size:inherit; }
 .context-lines { padding-left:1.1rem; margin:.25rem 0 .75rem; }
 .context-lines li { font-size:.84rem; line-height:1.55; }
 @media (max-width:640px) {
@@ -615,6 +625,71 @@ def render_recent(df, team, venue='Ogółem'):
     if len(rows) < 5:
         st.caption(f'Liczba dostępnych meczów: {len(rows)}')
     st.markdown('<div class="compare">' + ''.join(rows) + '</div>', unsafe_allow_html=True)
+
+
+def match_context_signals(current, home, away, kickoff):
+    """One descriptive, comparable league contrast per club, using only prior dates."""
+    match_day = warsaw_time(kickoff).tz_localize(None).normalize()
+    prior = current.loc[current.Date < match_day]
+    goals = prior.reindex(columns=['FTHG', 'FTAG'])
+    corners = prior.reindex(columns=['HC', 'AC'])
+    cards = prior.reindex(columns=['HY', 'AY'])
+    played = goals.notna().all(axis=1)
+    events = [
+        ('Obie drużyny strzelały', goals.gt(0).all(axis=1).where(played), None),
+        ('Co najmniej 3 gole w meczu', goals.sum(axis=1, min_count=2).ge(3).where(played), None),
+        ('Co najmniej 10 rożnych w meczu',
+         corners.sum(axis=1, min_count=2).ge(10).where(played & corners.notna().all(axis=1)), None),
+        ('Co najmniej 4 żółte kartki w meczu',
+         cards.sum(axis=1, min_count=2).ge(4).where(played & cards.notna().all(axis=1)), None),
+        ('Co najmniej 2 żółte kartki dla klubu',
+         cards.HY.ge(2).where(played & cards.HY.notna()), cards.AY.ge(2).where(played & cards.AY.notna())),
+    ]
+    signals = []
+    for club, home_role in ((home, True), (away, False)):
+        at_home, away_from_home = prior.HomeTeam.eq(club), prior.AwayTeam.eq(club)
+        candidates = []
+        for label, h_event, a_event in events:
+            symmetric = a_event is None
+            if symmetric:
+                a_event = h_event
+            if home_role:
+                role_event, subgroup, scope = h_event, h_event[at_home].dropna(), 'U siebie'
+            else:
+                role_event, subgroup, scope = a_event, a_event[away_from_home].dropna(), 'Na wyjeździe'
+            league = role_event.dropna()
+            league_label = 'Liga' if symmetric else ('Gospodarze w lidze' if home_role else 'Goście w lidze')
+            if len(subgroup) < 8:
+                subgroup = pd.concat([h_event[at_home], a_event[away_from_home]]).dropna()
+                scope = 'Dom i wyjazd'
+                if not symmetric:
+                    league = pd.concat([h_event, a_event]).dropna()
+                    league_label = 'Drużyny w lidze'
+            if len(subgroup) < 8 or len(league) < 40:
+                continue
+            club_hits, league_hits = int(subgroup.sum()), int(league.sum())
+            delta = club_hits / len(subgroup) - league_hits / len(league)
+            if abs(delta) >= .15 - 1e-12:
+                candidates.append((club, label, scope, club_hits, len(subgroup), league_hits, len(league),
+                                   league_label, delta))
+        if candidates:
+            signals.append(max(candidates, key=lambda signal: abs(signal[-1])))
+    return signals
+
+
+def render_match_context_signals(signals):
+    if not signals:
+        return
+    cards = []
+    for club, label, scope, hits, sample, league_hits, league_sample, league_label, delta in signals:
+        direction = 'częściej' if delta > 0 else 'rzadziej'
+        cards.append(f'<div class="context-signal"><strong class="context-signal-title">{escape(club)} · {escape(label)}</strong>'
+                     f'<small class="context-signal-scope">{scope} · {direction} niż w lidze</small>'
+                     f'<div class="context-signal-values"><span>Klub <strong>{hits/sample:.0%}</strong> <small>({hits}/{sample})</small></span>'
+                     f'<span>{league_label} <strong>{league_hits/league_sample:.0%}</strong> <small>({league_hits}/{league_sample})</small></span></div></div>')
+    st.markdown('**Co wyróżnia drużyny**')
+    st.markdown('<div class="context-signals">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
+    st.caption('Rozegrane mecze tego sezonu przed spotkaniem. Odsetki opisują historię, nie prognozę.')
 
 
 def narrative(df, team):
@@ -1321,6 +1396,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                     st.markdown(f'**{escape(club)}**')
                     render_recent(before, club, venue if mode != 'Ogółem' else mode)
         with ctx:
+            if not row.Unmapped:
+                render_match_context_signals(match_context_signals(current, h, a, row.Data))
             st.markdown('**Tabela przed meczem**')
             compact_standings(table(before, standings.Drużyna.tolist()), [h, a])
             for col, club in zip(st.columns(2), [h,a]):
@@ -1508,6 +1585,10 @@ def main():
             kickoff = pd.Timestamp(kickoff)
             forecasts = match_forecasts(all_games, home, away, kickoff, tau)
             render_match_forecast(forecasts, home, away, kickoff, league_results=current)
+            signals = match_context_signals(current, home, away, kickoff)
+            if signals:
+                with st.expander('Kontekst wybranej pary'):
+                    render_match_context_signals(signals)
     with overview:
         compact_standings(standings, ids=ids)
         with st.expander('Pełna tabela ligowa'):

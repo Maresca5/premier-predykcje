@@ -30,6 +30,8 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 
 ## 3. Interfejs i stabilność
 
+- [x] Pokaż w Kontekście, czym wyróżniają się drużyny na tle ligi, gdy liczebność na to pozwala.
+
 - [x] Przejrzyj kartę meczu i wykresy na wąskim ekranie oraz w jasnym i ciemnym motywie. Ułatw odczyt najważniejszych prawdopodobieństw z poziomu pierwszego widoku.
 - [x] Pokaż typowe zakresy w szczegółach prognozy oraz liczebność próby, okres danych i średnią ligową przy rożnych i kartkach.
 - [ ] Ujednolić komunikaty o brakujących danych i czytelnie oznaczać zaobserwowane wartości w historii.
