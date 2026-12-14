@@ -53,9 +53,15 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .club img { width:30px;height:30px;object-fit:contain;flex-shrink:0; }
 .score { text-align:center;font-size:1.2em;font-weight:800;white-space:nowrap; }
 .score small { display:block;color:var(--card-muted);font-size:.46em;font-weight:600; }
-.exact-score { text-align:center; font-size:.82rem; margin-top:6px; color:var(--card-text); }
-.card-odds > .leading-outcome { border-color:light-dark(#66726c,#aeb9b3); }
-.card-odds > .leading-outcome strong { font-weight:750; }
+.card-chances-label { display:block; margin-top:12px; font-size:.68rem; font-weight:750;
+ letter-spacing:.075em; text-transform:uppercase; }
+.card-chances-label + .card-odds { margin-top:5px; }
+.exact-score { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
+ align-items:center; padding:7px 10px; margin-top:8px; border:1px solid var(--card-border);
+ border-radius:8px; color:var(--card-text); font-size:.76rem; }
+.exact-score small { color:var(--card-muted); font-size:inherit; }
+.exact-score-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; }
+.exact-score-value b { font-size:1.04rem; font-variant-numeric:tabular-nums; }
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
@@ -143,6 +149,12 @@ h1,h2,h3 { letter-spacing: -.025em; }
  border-radius:6px; color:light-dark(#293431,#edf3f0); line-height:1.25; }
 .card-odds small { font-size:.75rem; }
 .card-odds strong { font-size:1.15rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.card-chances-label + .card-odds > span { background:light-dark(#f3f6f5,#202b2b);
+ border-color:light-dark(#ccd8d4,#4d615d); border-radius:8px; }
+.card-chances-label + .card-odds > .leading-outcome { background:light-dark(#e2f2eb,#25463c);
+ border-color:light-dark(#548873,#77b59d); }
+.card-chances-label + .card-odds strong { font-size:1.27rem; font-weight:700; }
+.card-chances-label + .card-odds > .leading-outcome strong { font-weight:800; }
 .market-grid .outcome small, .match-card > small {color:light-dark(#424b47,#d6ded9);}
 .context-lines { padding-left:1.1rem; margin:.25rem 0 .75rem; }
 .context-lines li { font-size:.84rem; line-height:1.55; }
@@ -1240,7 +1252,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
         probabilities = goal_outcomes(matrix)
         chance = f'{probability:.1%}'.replace('.', ',')
         score = '<span aria-hidden="true">–</span>'
-        exact_score = f'<div class="exact-score">Najczęstszy dokładny wynik: <b>{gh}:{ga}</b> · {chance}</div>'
+        exact_score = ('<div class="exact-score"><span>Najczęstszy dokładny wynik</span>'
+                       f'<span class="exact-score-value"><b>{gh}:{ga}</b><small>{chance} szans</small></span></div>')
     elif row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
         score = '<div class="score">—<small>Brak prognozy</small></div>'
     status = {'FINISHED':'Zakończony', 'TIMED':'Zaplanowany', 'SCHEDULED':'Zaplanowany',
@@ -1276,7 +1289,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                     price = ('<small>Kurs ' + f'{prices[i]:.2f}'.replace('.', ',') + '</small>') if prices else ''
                     leader = ' class="leading-outcome"' if percentages and percentages[i] == max(percentages) and percentages.count(percentages[i]) == 1 else ''
                     fields.append(f'<span{leader}><small>{name}</small>{chance}{price}</span>')
-                caption = '<small>Szanse modelu · w zaokrągleniu</small>' if probabilities is not None else ''
+                caption = '<small class="card-chances-label">Szanse modelu</small>' if probabilities is not None else ''
                 compact_odds = caption + '<div class="card-odds" role="group" aria-label="Szanse i kursy">' + ''.join(fields) + '</div>'
             card.markdown(f'<div class="match-card"><div class="match-line">'
                         f'<div class="club">{crest(row.HomeID)}{h_html}</div>'

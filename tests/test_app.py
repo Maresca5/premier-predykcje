@@ -58,10 +58,13 @@ class AppTests(unittest.TestCase):
                     self.assertEqual(markup.count('Football data provided by the Football-Data.org API'), 1)
                     self.assertIn('Tabela przed meczem', markup)
                     self.assertIn('Najczęstszy dokładny wynik', markup)
-                    self.assertIn('Najczęstszy dokładny wynik', markup)
                     self.assertNotIn('match-summary-bottom', markup)
                 elif status == 'FINISHED':
                     self.assertIn('3:2<small>Wynik końcowy', markup)
+                    self.assertNotIn('class="card-chances-label"', markup)
+                    self.assertNotIn('class="exact-score"', markup)
+                else:
+                    self.assertNotIn('class="card-chances-label"', markup)
                 self.assertNotIn('range-chip', markup)
                 self.assertEqual(markup.count('Typowy zakres:'), 3)
                 self.assertIn('Okres danych ligowych', markup)
@@ -116,6 +119,11 @@ class AppTests(unittest.TestCase):
                 card = next(m.value for m in test.markdown if m.value.startswith('<div class="match-card"><div class="match-line">'))
                 self.assertLess(card.index('Szanse modelu'), card.index('Najczęstszy dokładny wynik'))
                 self.assertEqual(card.count('class="leading-outcome"'), leaders)
+                self.assertIn('class="exact-score-value"', card)
+                self.assertIn('<small class="card-chances-label">Szanse modelu</small>', card)
+                self.assertIn('% szans</small>', card)
+                self.assertIn('crests.football-data.org/1.png', card)
+                self.assertIn('crests.football-data.org/2.png', card)
 
     def test_market_failure_keeps_forecast_and_caches_retry(self):
         app._market_fetch.clear()

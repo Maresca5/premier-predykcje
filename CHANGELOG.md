@@ -2,6 +2,9 @@
 
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
+## 2026-12-14
+- Wariant karty zaplanowanego meczu inspirowany MagicPath: czytelniejsze procenty 1X2, spokojny akcent wyróżniający lidera i osobny, kompaktowy blok dokładnego wyniku. Kursy, pasek szczegółów i obliczenia bez zmian.
+
 ## 2026-12-11
 - Ostatnie mecze można filtrować według miejsca rozegrania w Drużynach i w statystykach spotkania.
 - Na karcie przyszłego meczu wyróżniono szanse 1X2 i umieszczono dokładny wynik niżej. Pasek prowadzi bezpośrednio do prognoz zdarzeń.
