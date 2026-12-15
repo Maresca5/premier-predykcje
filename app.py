@@ -1026,6 +1026,7 @@ def format_typical_range(model):
 
 
 COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4, 5), 'Gole': (1, 2, 3, 4, 5)}
+DEFAULT_EVENT_THRESHOLDS = {'Gole': 3, 'Rzuty rożne': 10, 'Żółte kartki': 4}
 
 
 def league_threshold_counts(league_results, kickoff, fields, threshold):
@@ -1039,19 +1040,28 @@ def league_threshold_counts(league_results, kickoff, fields, threshold):
 def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
                           fixture_id=None, card_visible=False, league_results=None):
     widget_id = f'fixture_{int(fixture_id)}' if pd.notna(fixture_id) else f'{home}_{away}_{kickoff.isoformat()}'
-    st.markdown('**Oczekiwane zdarzenia**')
+    goals = forecasts['Gole']
+    matrix = score_matrix(*goals[:2]) if goals is not None else None
+    match_models = {}
+    st.markdown('**Szanse na zdarzenia**')
     tiles = []
-    for label in ('Gole', 'Rzuty rożne', 'Żółte kartki'):
+    for label, threshold in DEFAULT_EVENT_THRESHOLDS.items():
         estimate = forecasts[label]
-        total = f'{sum(estimate[:2]):.1f}' if estimate else '—'
-        split = (f'1: {estimate[0]:.1f} · 2: {estimate[1]:.1f}') if estimate else 'Brak danych'
+        line = f'{threshold - 0.5:.1f}'.replace('.', ',')
+        if estimate is None:
+            value = '—'
+            limit = 'Brak danych'
+        else:
+            model = (goal_total_distribution(matrix) if label == 'Gole'
+                     else forecast_count_model(label, estimate))
+            match_models[label] = model
+            value = f'{model.sf(threshold - 1):.1%}'.replace('.', ',')
+            limit = f'Over&nbsp;{line} ({threshold}+)'
         tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
-                     f'<strong>{total}</strong><small>{split}</small></div>')
+                     f'<strong>{value}</strong><small>{limit}</small></div>')
     st.markdown('<div class="stats-grid forecast-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="match-detail-meta">1 — gospodarze · 2 — goście</div>', unsafe_allow_html=True)
-    if goals := forecasts['Gole']:
-        matrix = score_matrix(*goals[:2])
+    if matrix is not None:
         probabilities = goal_outcomes(matrix)
         outcomes = ''.join(
             f'<div class="outcome"><small>{name}</small><strong>{probability:.1%}</strong></div>'
@@ -1063,7 +1073,7 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
         score_text = ' · '.join(f'{h}:{a} ({p:.1%})' for h, a, p in scores)
         st.markdown(f'<div class="match-detail-meta">Trzy najczęstsze wyniki: {score_text}</div>', unsafe_allow_html=True)
 
-    ordered_metrics = sorted(FORECAST_METRICS, key=lambda item: ('Gole', 'Rzuty rożne', 'Żółte kartki').index(item[0]))
+    ordered_metrics = sorted(FORECAST_METRICS, key=lambda item: tuple(DEFAULT_EVENT_THRESHOLDS).index(item[0]))
     for tab, (label, fields, tail) in zip(st.tabs([item[0] for item in ordered_metrics]), ordered_metrics):
         with tab:
             estimate = forecasts[label]
@@ -1074,8 +1084,7 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
             home_n, away_n, league_home, league_away = estimate[2:6]
             counts = [str(n) for n in range(tail)] + [f'{tail}+']
             distribution = pd.DataFrame(index=pd.Index(counts, name='Liczba zdarzeń'))
-            match_model = (goal_total_distribution(matrix) if label == 'Gole'
-                           else forecast_count_model(label, estimate))
+            match_model = match_models[label]
             league_model = count_distribution(league_home + league_away)
             for series, model in [('Model meczu', match_model), ('Model ligowy', league_model)]:
                 distribution[series] = 100 * np.append(model.pmf(np.arange(tail)), model.sf(tail - 1))
@@ -1083,16 +1092,20 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
             options = COUNT_THRESHOLDS[label]
             threshold = st.select_slider(
                 'Próg łącznie (co najmniej)', options=options,
-                value=options[len(options) // 2],
+                value=DEFAULT_EVENT_THRESHOLDS[label],
                 key=f'threshold_{widget_id}_{label}')
-            chance = match_model.sf(threshold - 1)
-            st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance:.1%}</strong></div>', unsafe_allow_html=True)
+            chance = f'{match_model.sf(threshold - 1):.1%}'.replace('.', ',')
+            st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance}</strong></div>', unsafe_allow_html=True)
             if league_results is not None:
                 hits, sample = league_threshold_counts(league_results, kickoff, fields, threshold)
                 if sample:
                     st.caption(f'W tej lidze przed meczem: {hits / sample:.0%} · {hits} z {sample} spotkań w tym sezonie.')
                 else:
                     st.caption('W tej lidze przed meczem: brak danych dla tej statystyki.')
+            home_mean, away_mean, total_mean = (
+                f'{value:.1f}'.replace('.', ',') for value in (*estimate[:2], sum(estimate[:2]))
+            )
+            st.caption(f'Oczekiwana liczba: {total_mean} łącznie · gospodarze {home_mean} · goście {away_mean}')
             leaders = distribution['Model meczu'].nlargest(3)
             leader_text = ' · '.join(f'{count} ({probability:.1f}%)' for count, probability in leaders.items())
             st.plotly_chart(forecast_distribution_chart(distribution), use_container_width=True,
@@ -1450,9 +1463,9 @@ def default_round(schedule, now):
 
 
 ROUND_THRESHOLDS = {
-    'Co najmniej 3 gole': ('Gole', 3),
-    'Co najmniej 10 rożnych': ('Rzuty rożne', 10),
-    'Co najmniej 4 żółte kartki': ('Żółte kartki', 4),
+    'Co najmniej 3 gole': ('Gole', DEFAULT_EVENT_THRESHOLDS['Gole']),
+    'Co najmniej 10 rożnych': ('Rzuty rożne', DEFAULT_EVENT_THRESHOLDS['Rzuty rożne']),
+    'Co najmniej 4 żółte kartki': ('Żółte kartki', DEFAULT_EVENT_THRESHOLDS['Żółte kartki']),
 }
 
 

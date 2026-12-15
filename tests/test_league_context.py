@@ -5,10 +5,12 @@ import app
 from test_app import sample_games
 
 
-def threshold_view():
+def threshold_view(missing_cards=False):
     games = sample_games()
     kickoff = (pd.Timestamp.today().normalize() + pd.Timedelta(days=1))
     forecasts = app.match_forecasts(games, 'Alpha', 'Beta', kickoff, 30)
+    if missing_cards:
+        forecasts['Żółte kartki'] = None
     app.render_match_forecast(forecasts, 'Alpha', 'Beta', kickoff, league_results=games)
 
 
@@ -39,6 +41,33 @@ def test_slider_updates_league_context_without_changing_model_chance():
     games = sample_games()
     forecast = app.match_forecasts(games, 'Alpha', 'Beta', (pd.Timestamp.today().normalize() + pd.Timedelta(days=1)), 30)
     model_chance = app.forecast_count_model('Rzuty rożne', forecast['Rzuty rożne']).sf(10)
-    assert any('Szansa na 11+' in x.value and f'{model_chance:.1%}' in x.value for x in view.markdown)
+    formatted = f'{model_chance:.1%}'.replace('.', ',')
+    assert any('Szansa na 11+' in x.value and formatted in x.value for x in view.markdown)
     hits, sample = app.league_threshold_counts(games, (pd.Timestamp.today().normalize() + pd.Timedelta(days=1)), ('HC', 'AC'), 11)
     assert any(f'{hits} z {sample} spotkań' in x.value for x in view.caption)
+
+
+def test_over_tiles_agree_with_default_sliders_and_round_review():
+    view = AppTest.from_string('from test_league_context import threshold_view\nthreshold_view()').run()
+    assert not view.exception
+    grid = next(x.value for x in view.markdown if 'class="stats-grid forecast-grid"' in x.value)
+    games = sample_games()
+    kickoff = pd.Timestamp.today().normalize() + pd.Timedelta(days=1)
+    forecasts = app.match_forecasts(games, 'Alpha', 'Beta', kickoff, 30)
+    for label, threshold in [('Gole', 3), ('Rzuty rożne', 10), ('Żółte kartki', 4)]:
+        line = f'{threshold - 0.5:.1f}'.replace('.', ',')
+        chance = f'{app.threshold_probability(label, forecasts[label], threshold):.1%}'.replace('.', ',')
+        assert f'<small>{label}</small><strong>{chance}</strong><small>Over&nbsp;{line} ({threshold}+)</small>' in grid
+        assert any(f'Szansa na {threshold}+</span><strong>{chance}' in x.value for x in view.markdown)
+    assert sum('Oczekiwana liczba:' in x.value for x in view.caption) == 3
+    next(x for x in view.select_slider if x.key.endswith('_Gole')).set_value(5).run()
+    assert not view.exception
+    assert next(x.value for x in view.markdown if 'class="stats-grid forecast-grid"' in x.value) == grid
+
+
+def test_over_tile_keeps_missing_forecast_distinct_from_zero():
+    view = AppTest.from_string('from test_league_context import threshold_view\nthreshold_view(True)').run()
+    assert not view.exception
+    grid = next(x.value for x in view.markdown if 'class="stats-grid forecast-grid"' in x.value)
+    assert '<small>Żółte kartki</small><strong>—</strong><small>Brak danych</small>' in grid
+    assert not any(x.key.endswith('_Żółte kartki') for x in view.select_slider)
