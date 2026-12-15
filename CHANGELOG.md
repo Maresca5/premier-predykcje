@@ -3,6 +3,7 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-15
+- Historia i Statystyki meczu to jedna zakładka: porównanie drużyn i ostatnie mecze na wierzchu, a rozkłady i średnie ważone w rozwijanych sekcjach. Po meczu rzeczywiste statystyki pojawiają się na górze.
 - W kafelkach wyróżniono próg Over, a procent przeniesiono niżej. Suwaki i wynik pod nimi stosują ten sam zapis progu.
 - W Prognozach kafelki pokazują szanse na Over 2,5 gola, 9,5 rożnego i 3,5 żółtej kartki. Średnie i podział na drużyny pozostają pod suwakiem. Bez zmian w modelu.
 

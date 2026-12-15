@@ -198,7 +198,7 @@ class AppTests(unittest.TestCase):
         with patch.object(app.st, 'selectbox', return_value='Rzuty rożne'), patch.object(app.st,'markdown') as render:
             app.render_history_charts(games, 'Alpha', 'Beta', 'test')
             html = render.call_args.args[0]
-            for text in ('50.0%', '100.0%', '0.0%', 'n = 1', 'n = 2', 'scope="row">0'):
+            for text in ('50,0%', '100,0%', '0,0%', 'n = 1', 'n = 2', 'scope="row">0'):
                 self.assertIn(text, html)
             app.render_history_charts(games, 'Alpha', 'Missing', 'test')
             self.assertIn('Brak danych · n = 0', render.call_args.args[0])

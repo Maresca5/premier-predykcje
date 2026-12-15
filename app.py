@@ -187,11 +187,19 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .history-bar { display:grid; grid-template-columns:3ch minmax(0,1fr) 7ch; gap:8px; align-items:center; }
 .history-bar > :last-child { text-align:right; }
 .history-track i { display:block; height:9px; background:var(--ui-green); }
-.match-history-shares { table-layout:fixed; }
-.match-history-shares th:first-child { width:4em; }
-.match-history-shares small { display:block; font-size:.75rem; font-weight:400; }
+.compare-clubs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+                 color:var(--card-text);font-size:.875rem;overflow-wrap:anywhere; }
+.compare-clubs > :last-child { text-align:right; }
+.match-history-shares { width:100%; table-layout:fixed; border-collapse:collapse; font-size:.875rem; }
+.match-history-shares th,.match-history-shares td { border:0; border-bottom:1px solid var(--card-border);
+                    padding:6px 4px; text-align:left; overflow-wrap:anywhere; }
+.match-history-shares th:first-child { width:3.75rem; }
+.match-history-shares small { display:block; font-size:.73rem; font-weight:400; color:var(--card-muted); }
 .match-history-shares td { font-variant-numeric:tabular-nums; }
-.match-history-shares td span { display:block; height:4px; background:var(--ui-green); }
+.match-history-shares .history-track { display:block; height:4px; margin-top:3px; border-radius:4px;
+                   background:#8192a22a; overflow:hidden; }
+.match-history-shares .history-track i { height:4px; background:#38b88a; }
+.match-history-shares td:last-child .history-track i { background:#5791e8; }
 </style>
 """
 
@@ -597,22 +605,23 @@ def stat_values(df, club):
     return result
 
 
-def comparison(df, h, a):
-    left, right = stat_values(df,h), stat_values(df,a)
-    result = []
-    for label in left.columns:
-        x,y = left[label].mean(),right[label].mean()
-        total = x+y
-        if pd.notna(total) and total > 0:
-            p = 100*x/total
-        else:
-            p = None
-        def display(v):
-            return f'{v:.2f}' if pd.notna(v) else '—'
-        bar = (f'<span style="width:{p:.1f}%;background:#38b88a"></span><span style="width:{100-p:.1f}%;background:#5791e8"></span>' if p is not None else '')
-        result.append(f'<div class="compare-line"><b>{display(x)}</b><span class="compare-name">{label}</span><b>{display(y)}</b></div>'
-                      f'<div class="compare-bar">{bar}</div>')
+def render_stats_comparison(home, away, rows, decimals=2):
+    result = [f'<div class="compare-clubs"><b>{escape(home)}</b><b>{escape(away)}</b></div>']
+    for label, x, y in rows:
+        total = x + y
+        share = 100 * x / total if pd.notna(total) and total > 0 else None
+        left = f'{x:.{decimals}f}'.replace('.', ',') if pd.notna(x) else '—'
+        right = f'{y:.{decimals}f}'.replace('.', ',') if pd.notna(y) else '—'
+        bar = (f'<span style="width:{share:.1f}%;background:#38b88a"></span>'
+               f'<span style="width:{100-share:.1f}%;background:#5791e8"></span>' if share is not None else '')
+        result.append(f'<div class="compare-line"><b>{left}</b><span class="compare-name">{escape(label)}</span><b>{right}</b></div>'
+                      f'<div class="compare-bar" aria-hidden="true">{bar}</div>')
     st.markdown('<div class="compare">' + ''.join(result) + '</div>', unsafe_allow_html=True)
+
+
+def comparison(df, h, a):
+    left, right = stat_values(df, h).mean(), stat_values(df, a).mean()
+    render_stats_comparison(h, a, ((label, left[label], right[label]) for label in left.index))
 
 
 def render_recent(df, team, venue='Ogółem'):
@@ -808,10 +817,12 @@ def render_history_charts(df, h, a, widget_key):
                 cells.append('<td>—</td>')
                 continue
             share = 100 * frequencies[club] / counts[club][0]
-            cells.append(f'<td>{share:.1f}%<span style="width:{share:.5f}%"></span></td>')
+            display = f'{share:.1f}'.replace('.', ',')
+            cells.append(f'<td>{display}%<span class="history-track" aria-hidden="true">'
+                         f'<i style="width:{share:.5f}%"></i></span></td>')
         rows.append(f'<tr><th scope="row">{value}</th>{"".join(cells)}</tr>')
-    st.markdown('<table class="mobile-table match-history-shares"><thead><tr><th scope="col">Liczba</th>'
-                + ''.join(headers) + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table>',
+    st.markdown('<div class="compare"><table class="match-history-shares"><thead><tr><th scope="col">Liczba</th>'
+                + ''.join(headers) + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>',
                 unsafe_allow_html=True)
 
 
@@ -1325,6 +1336,45 @@ def render_observation(row, forecasts, current, code):
 
 
 
+def render_match_statistics(row, current, before, tau, key):
+    h, a = row.Gospodarz, row.Gość
+    if row.Status == 'FINISHED':
+        actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)
+                         & (current.Date == row.Data.normalize())]
+        st.markdown('**Ten mecz**')
+        if len(actual) == 1:
+            m = actual.iloc[0]
+            details = [('Gole', 'FTHG', 'FTAG'), ('Strzały', 'HS', 'AS'), ('Celne strzały', 'HST', 'AST'),
+                       ('Rzuty rożne', 'HC', 'AC'), ('Żółte kartki', 'HY', 'AY'),
+                       ('Czerwone kartki', 'HR', 'AR'), ('Faule', 'HF', 'AF')]
+            render_stats_comparison(h, a, ((label, m[x], m[y]) for label, x, y in details), decimals=0)
+        else:
+            st.caption('Brak jednoznacznie dopasowanych statystyk spotkania.')
+
+    st.markdown('**Porównanie drużyn**')
+    st.caption('Średnie z bieżącego sezonu, przed datą spotkania.')
+    comparison(before, h, a)
+    mode = st.radio('Ostatnie mecze przed spotkaniem',
+                    ['Ogółem', 'Gospodarz u siebie / Gość na wyjeździe'],
+                    horizontal=True, key=f'recent_{key}')
+    for col, club, venue in zip(st.columns(2), [h, a], ['Dom', 'Wyjazd']):
+        with col:
+            st.markdown(f'**{escape(club)}**')
+            render_recent(before, club, venue if mode != 'Ogółem' else mode)
+
+    with st.expander('Rozkłady historyczne'):
+        render_history_charts(before, h, a, f'history_{key}')
+    with st.expander('Średnie ważone: dom i wyjazd'):
+        st.caption('Maksymalnie 10 zakończonych meczów w każdej roli, przed spotkaniem.')
+        for club, col in zip([h, a], st.columns(2)):
+            with col:
+                st.markdown(f'**{escape(club)}**')
+                club_statistics(before, club, tau)
+    if row.Status == 'FINISHED':
+        with st.expander('Wynik na tle modelu ligi'):
+            render_score_review(before, row)
+
+
 def render_match(row, current, history, standings, tau, code, snapshot=None, forecasts=None):
     h, a = row.Gospodarz, row.Gość
     # Przy rozegranych meczach forma jest liczona przed ich datą, bez późniejszych wyników.
@@ -1358,8 +1408,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
         else:
             st.caption('Za mało wcześniejszych wyników ligi lub meczów drużyn w odpowiedniej roli.')
     with st.expander('Prognozy i szczegóły · Gole · Rożne · Kartki'):
-        forecast, statistics, analysis, ctx, h2h = st.tabs(
-            ['Prognozy', 'Historia', 'Statystyki', 'Kontekst', 'H2H'])
+        forecast, statistics, ctx, h2h = st.tabs(['Prognozy', 'Statystyki', 'Kontekst', 'H2H'])
         with forecast:
             render_observation(row, forecasts, current, code)
             if row.Status == 'FINISHED':
@@ -1389,28 +1438,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                         f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
                         f'{compact_odds}{exact_score}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                         unsafe_allow_html=True)
-        with analysis:
-            actual = current[(current.HomeTeam == h) & (current.AwayTeam == a)
-                             & (current.Date == row.Data.normalize())]
-            if row.Status == 'FINISHED' and len(actual) == 1:
-                m = actual.iloc[-1]
-                details = [('Gole','FTHG','FTAG'), ('Strzały','HS','AS'), ('Celne strzały','HST','AST'),
-                           ('Rożne','HC','AC'), ('Żółte kartki','HY','AY'), ('Czerwone kartki','HR','AR'), ('Faule','HF','AF')]
-                compact_table(pd.DataFrame([{'Statystyka': label, h:m[x], a:m[y]} for label,x,y in details]))
-            elif row.Status == 'FINISHED':
-                st.caption('Brak jednoznacznie dopasowanych statystyk spotkania.')
-            else:
-                st.caption('Statystyki tego spotkania pojawią się po jego zakończeniu. Poniżej porównanie rozegranych meczów obu drużyn.')
-            st.markdown(f'**{escape(h)} · {escape(a)}**')
-            st.caption('Średnie z bieżącego sezonu, przed datą spotkania.')
-            comparison(before,h,a)
-            mode = st.radio('Ostatnie mecze przed spotkaniem',
-                            ['Ogółem', 'Gospodarz u siebie / Gość na wyjeździe'],
-                            horizontal=True, key=f'recent_{code}_{identity}')
-            for col, club, venue in zip(st.columns(2), [h,a], ['Dom', 'Wyjazd']):
-                with col:
-                    st.markdown(f'**{escape(club)}**')
-                    render_recent(before, club, venue if mode != 'Ogółem' else mode)
+        with statistics:
+            render_match_statistics(row, current, before, tau, f'{code}_{identity}')
         with ctx:
             if not row.Unmapped:
                 render_match_context_signals(match_context_signals(current, h, a, row.Data))
@@ -1427,16 +1456,6 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                 st.caption('Brak wcześniejszych spotkań w dostępnych danych ligowych.')
             else:
                 meeting_results(past)
-        with statistics:
-            st.caption('Średnie ważone z maksymalnie 10 zakończonych meczów domowych / wyjazdowych, przed spotkaniem.')
-            for club, col in zip([h,a], st.columns(2)):
-                with col:
-                    st.markdown(f'**{escape(club)}**')
-                    club_statistics(before, club, tau)
-            st.markdown('<div class="section-header">Rozkłady historyczne obu drużyn</div>', unsafe_allow_html=True)
-            render_history_charts(before, h, a, f'history_{code}_{identity}')
-            if row.Status == 'FINISHED':
-                render_score_review(before, row)
 
 
 def warsaw_time(utc_time):
