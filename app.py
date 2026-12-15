@@ -32,6 +32,19 @@ LEAGUE_ICONS = {'E0': 'PL', 'SP1': 'PD', 'D1': 'BL1', 'I1': 'SA', 'F1': 'FL1',
 
 CSS = """
 <style>
+.trend-summary {border:1px solid var(--card-border);border-radius:10px;padding:10px 12px;
+ background:var(--card-bg);margin-bottom:10px;font-size:.88rem;}
+.trend-summary strong {color:var(--ui-green);font-variant-numeric:tabular-nums;}
+.stMarkdown .trend-list {display:grid;gap:8px;margin:6px 0 10px;padding:0;list-style:none;}
+.trend-row {padding:8px 10px;border:1px solid var(--card-border);border-radius:8px;background:var(--card-bg);}
+.trend-line {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.85rem;}
+.trend-team {display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;}
+.trend-team img {width:23px;height:23px;object-fit:contain;flex-shrink:0;}
+.trend-value {font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.trend-value small {font-size:.73rem;font-weight:450;color:var(--card-muted);}
+.trend-track {position:relative;margin:6px 0 1px;height:6px;background:var(--card-border);border-radius:4px;}
+.trend-fill {display:block;height:100%;border-radius:4px;background:var(--ui-green);}
+.trend-reference {position:absolute;top:-2px;height:10px;width:2px;background:var(--card-text);}
 .round-review td:first-child { white-space:normal; overflow-wrap:anywhere; }
 .round-review td:last-child { white-space:nowrap; text-align:right; }
 :root {
@@ -831,6 +844,66 @@ def match_context_signals(current, home, away, kickoff):
         if candidates:
             signals.append(max(candidates, key=lambda signal: abs(signal[-1])))
     return signals
+
+
+LEAGUE_TRENDS = {
+    'Rożne · Over 9.5': ('HC', 'AC', 10),
+    'Żółte kartki · Over 3.5': ('HY', 'AY', 4),
+    'Gole · Over 2.5': ('FTHG', 'FTAG', 3),
+    'Obie drużyny strzelą': ('FTHG', 'FTAG', None),
+}
+LEAGUE_TREND_MIN = 8
+
+
+def league_trend_summary(results, roster, event):
+    """Count complete season matches once for the league, once per club."""
+    h, a, threshold = LEAGUE_TRENDS[event]
+    source = results.reindex(columns=['HomeTeam', 'AwayTeam', 'FTHG', 'FTAG', 'HC', 'AC', 'HY', 'AY'])
+    played = source.dropna(subset=['HomeTeam', 'AwayTeam', 'FTHG', 'FTAG'])
+    games = played.dropna(subset=[h, a])
+    hits = games[h].gt(0) & games[a].gt(0) if threshold is None else (games[h] + games[a]).ge(threshold)
+    appearances = pd.concat([games[side].rename('club').to_frame().assign(hit=hits)
+                             for side in ('HomeTeam', 'AwayTeam')], ignore_index=True)
+    stats = appearances.groupby('club', sort=False).hit.agg(['sum', 'size'])
+    rows = [(team, int(stats.at[team, 'sum']), int(stats.at[team, 'size']))
+            if team in stats.index else (team, 0, 0) for team in dict.fromkeys(roster)]
+    rows.sort(key=lambda t: (t[2] == 0, -(t[1] / t[2] if t[2] else 0), -t[2], t[0].casefold()))
+    return int(hits.sum()), len(games), len(played), rows
+
+
+def render_league_trend(current, roster, ids, code):
+    st.subheader('Tendencje ligi')
+    event = st.selectbox('Zdarzenie w meczu', list(LEAGUE_TRENDS), key=f'league_trend_event_{code}')
+    total_hits, total_n, played_n, rows = league_trend_summary(current, roster, event)
+    if not total_n:
+        st.caption('Brak kompletnych danych dla tego zdarzenia w bieżącym sezonie.')
+        return
+    baseline = total_hits / total_n
+    st.markdown(f'<div class="trend-summary">Tło ligi: <strong>{baseline:.0%}</strong> · {total_hits}/{total_n} meczów</div>',
+                unsafe_allow_html=True)
+    if played_n > total_n:
+        st.caption(f'Pominięto {played_n - total_n} meczów z brakującymi danymi.')
+    featured = [row for row in rows if row[2] >= LEAGUE_TREND_MIN][:6]
+    if featured:
+        st.caption('Najwyższe odsetki · pionowa kreska oznacza tło ligi')
+        items = []
+        for club, hits, sample in featured:
+            rate = hits / sample
+            items.append(
+                f'<li class="trend-row"><div class="trend-line">'
+                f'<span class="trend-team">{crest(ids.get(club))}<b>{escape(club)}</b></span>'
+                f'<span class="trend-value">{rate:.0%} <small>({hits}/{sample})</small></span></div>'
+                f'<div class="trend-track" aria-hidden="true"><span class="trend-fill" style="width:{rate:.2%}"></span>'
+                f'<span class="trend-reference" style="left:clamp(0px,{baseline:.2%},calc(100% - 2px))"></span></div></li>'
+            )
+        st.markdown('<ul class="trend-list">' + ''.join(items) + '</ul>', unsafe_allow_html=True)
+    else:
+        st.caption(f'Porównanie klubów pojawi się po co najmniej {LEAGUE_TREND_MIN} meczach z danymi.')
+    with st.expander('Wszystkie kluby i liczebności'):
+        data = [(club, f'{hits/sample:.0%}' if sample else 'Brak danych',
+                 f'{hits}/{sample}' if sample else '—') for club, hits, sample in rows]
+        compact_table(pd.DataFrame(data, columns=['Klub', 'Odsetek', 'Mecze']))
+    st.caption('Bieżący sezon, dom i wyjazd. To częstość w rozegranych meczach, nie prognoza.')
 
 
 def render_match_context_signals(signals):
@@ -1757,7 +1830,7 @@ def main():
         history.append(old)
     all_games = pd.concat(history, ignore_index=True)
     ids = crest_index(schedule)
-    matches_tab, overview, teams, h2h, model = st.tabs(['Mecze', 'Tabela', 'Drużyny', 'H2H', 'Model'])
+    matches_tab, overview, teams, trends, h2h, model = st.tabs(['Mecze', 'Tabela', 'Drużyny', 'Tendencje', 'H2H', 'Model'])
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau, code, year)
         if (schedule.empty or schedule.Kolejka.isna().all()) and len(roster) >= 2:
@@ -1801,6 +1874,8 @@ def main():
                                     yaxis=dict(title='Odsetek meczów [%]', rangemode='tozero', automargin=True))
                 st.plotly_chart(chart, use_container_width=True, config={'displayModeBar': False},
                                 key='team_goal_history')
+    with trends:
+        render_league_trend(current, roster, ids, code)
     with h2h:
         left, right = st.columns(2)
         a = left.selectbox('Pierwszy klub', roster, key='h2h_a')

@@ -4,6 +4,8 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 
 ## Stan obecny
 
+- Tendencje porównują kluby na tle ligi w bieżącym sezonie, z liczebnościami i bez traktowania braków jako zera.
+
 - Przegląd kolejki pozwala porównać szanse jednego progu w przyszłych zaplanowanych meczach.
 
 - Porównanie przed i po meczu korzysta z pierwszej zapisanej prognozy po skonfigurowaniu trwałego magazynu. Następny krok operacyjny to sprawdzenie trwałości po wdrożeniu i pomiar pokrycia kolejek.

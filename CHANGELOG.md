@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-15
 
+- Zakładka Tendencje: porównanie częstości goli, rożnych i żółtych kartek, tło ligi i pełne liczebności po rozwinięciu. Bez nowych źródeł i bez zmian modelu.
+
 - Dodano zwijany terminarz Dziś i jutro, pobierany jednym żądaniem i tylko po kliknięciu.
 - Widok mobilny: dokładny wynik prognozy zajmuje mniej miejsca niż szanse 1X2; wynik zakończonego meczu bez zmian.
 - Najwyżej jedna różnica historyczna na klub po sprawdzeniu liczebności, porównaniu z resztą ligi oraz korekcie pięciu porównań.
