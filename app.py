@@ -1831,6 +1831,8 @@ def main():
     all_games = pd.concat(history, ignore_index=True)
     ids = crest_index(schedule)
     matches_tab, overview, teams, trends, h2h, model = st.tabs(['Mecze', 'Tabela', 'Drużyny', 'Tendencje', 'H2H', 'Model'])
+    with trends:
+        render_league_trend(current, roster, ids, code)
     with matches_tab:
         render_round(schedule, current, all_games, standings, tau, code, year)
         if (schedule.empty or schedule.Kolejka.isna().all()) and len(roster) >= 2:
@@ -1874,8 +1876,6 @@ def main():
                                     yaxis=dict(title='Odsetek meczów [%]', rangemode='tozero', automargin=True))
                 st.plotly_chart(chart, use_container_width=True, config={'displayModeBar': False},
                                 key='team_goal_history')
-    with trends:
-        render_league_trend(current, roster, ids, code)
     with h2h:
         left, right = st.columns(2)
         a = left.selectbox('Pierwszy klub', roster, key='h2h_a')
