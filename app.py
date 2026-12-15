@@ -46,7 +46,10 @@ CSS = """
 .trend-fill {display:block;height:100%;border-radius:4px;background:var(--ui-green);}
 .trend-reference {position:absolute;top:-2px;height:10px;width:2px;background:var(--card-text);}
 .round-review td:first-child { white-space:normal; overflow-wrap:anywhere; }
-.round-review td:last-child { white-space:nowrap; text-align:right; }
+.round-review :is(th,td):last-child { width:1%; white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums; }
+.round-review-pair { display:flex; flex-direction:column; gap:3px; }
+.round-review-team { display:grid; grid-template-columns:16px minmax(0,1fr); align-items:center; gap:6px; }
+.round-review-team img { width:16px; height:16px; object-fit:contain; }
 :root {
  --card-bg: color-mix(in srgb, currentColor 5%, transparent);
  --card-border: color-mix(in srgb, currentColor 20%, transparent);
@@ -1706,9 +1709,8 @@ def default_round(schedule, now):
 
 
 ROUND_THRESHOLDS = {
-    'Co najmniej 3 gole': ('Gole', DEFAULT_EVENT_THRESHOLDS['Gole']),
-    'Co najmniej 10 rożnych': ('Rzuty rożne', DEFAULT_EVENT_THRESHOLDS['Rzuty rożne']),
-    'Co najmniej 4 żółte kartki': ('Żółte kartki', DEFAULT_EVENT_THRESHOLDS['Żółte kartki']),
+    f'{label} · {over_line(threshold)}': (label, threshold)
+    for label, threshold in DEFAULT_EVENT_THRESHOLDS.items()
 }
 
 
@@ -1722,19 +1724,24 @@ def threshold_probability(label, estimate, threshold):
 
 def render_round_review(games, forecasts, key):
     with st.expander('Przegląd kolejki', expanded=False):
-        st.caption('Tylko zaplanowane mecze wybranej kolejki przed rozpoczęciem. '
-                   'Suma zdarzeń obu drużyn. Brak danych oznacza brak prognozy.')
+        st.caption('Nadchodzące mecze kolejki · suma zdarzeń obu drużyn.')
         if games.empty:
             st.caption('Brak nadchodzących zaplanowanych meczów w tej kolejce.')
             return
-        choice = st.selectbox('Wspólny próg', list(ROUND_THRESHOLDS), key=key)
+        choice = st.selectbox('Zdarzenie', list(ROUND_THRESHOLDS), key=key)
         label, threshold = ROUND_THRESHOLDS[choice]
+        ranked = [(row, threshold_probability(label, forecasts[row.Index][label], threshold))
+                  for row in games.itertuples()]
+        # Keep kickoff order for equal probabilities and put missing forecasts last.
+        ranked.sort(key=lambda entry: (entry[1] is None, -(entry[1] or 0)))
         rows = []
-        for row in games.itertuples():
-            chance = threshold_probability(label, forecasts[row.Index][label], threshold)
+        for row, chance in ranked:
             value = f'{chance:.1%}'.replace('.', ',') if chance is not None else 'Brak danych'
-            pair = f'{row.Gospodarz} – {row.Gość}'
-            rows.append(f'<tr><td>{escape(pair)}</td><td>{value}</td></tr>')
+            pair = ''.join(
+                f'<span class="round-review-team"><span>{crest(team_id)}</span><span>{escape(name)}</span></span>'
+                for name, team_id in ((row.Gospodarz, row.HomeID), (row.Gość, row.AwayID))
+            )
+            rows.append(f'<tr><td><span class="round-review-pair">{pair}</span></td><td>{value}</td></tr>')
         st.markdown('<table class="mobile-table round-review"><thead><tr>'
                     '<th scope="col">Mecz</th><th scope="col">Szansa</th></tr></thead><tbody>'
                     + ''.join(rows) + '</tbody></table>', unsafe_allow_html=True)

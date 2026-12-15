@@ -1,6 +1,5 @@
 import unittest
 from unittest.mock import patch
-import numpy as np
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 import app
@@ -46,17 +45,37 @@ class ReviewTests(unittest.TestCase):
         for option in app.ROUND_THRESHOLDS:
             test.selectbox[1].select(option).run()
             self.assertFalse(test.exception)
-            self.assertEqual(markup().count('<td>Alpha – Beta</td>'),1)
+            self.assertEqual(markup().count('<span>Alpha</span>'),1)
+            self.assertEqual(markup().count('<span>Beta</span>'),1)
+            self.assertEqual(markup().count('crests.football-data.org/'),2)
         self.assertNotEqual(first,markup())
         self.assertEqual(test.selectbox[0].value,5)
 
     def test_missing_zero_and_escaping(self):
-        games=pd.DataFrame([dict(Gospodarz='<A>',Gość='B')])
+        games=pd.DataFrame([dict(Gospodarz='<A>',Gość='B',HomeID=None,AwayID=27)])
         for estimate,expected in [(None,'Brak danych'),((0,0),'0,0%')]:
-            with patch.object(app.st,'selectbox',return_value='Co najmniej 4 żółte kartki'),patch.object(app.st,'markdown') as html:
+            with patch.object(app.st,'selectbox',return_value='Żółte kartki · Over 3.5'),patch.object(app.st,'markdown') as html:
                 app.render_round_review(games,{0:{'Żółte kartki':estimate}},'test')
                 self.assertIn(expected,html.call_args.args[0])
                 self.assertIn('&lt;A&gt;',html.call_args.args[0])
+
+    def test_rank_by_raw_probability_stable_and_missing_last(self):
+        games = pd.DataFrame([
+            dict(Gospodarz=name, Gość='Guest', HomeID=None, AwayID=27)
+            for name in ['Missing', 'Zero', 'Early', 'Higher', 'Tied']
+        ])
+        values = [None, 0, .4441, .4442, .4441]
+        forecasts = {i: {'Gole': chance} for i, chance in enumerate(values)}
+        with patch.object(app.st, 'selectbox', return_value='Gole · Over 2.5'), \
+                patch.object(app, 'threshold_probability', side_effect=lambda label, estimate, threshold: estimate), \
+                patch.object(app.st, 'markdown') as html:
+            app.render_round_review(games, forecasts, 'test')
+        markup = html.call_args.args[0]
+        self.assertEqual(list(app.ROUND_THRESHOLDS), [
+            'Gole · Over 2.5', 'Rzuty rożne · Over 9.5', 'Żółte kartki · Over 3.5',
+        ])
+        order = [markup.index(f'<span>{name}</span>') for name in ['Higher', 'Early', 'Tied', 'Zero', 'Missing']]
+        self.assertEqual(order, sorted(order))
 
     def test_no_eligible_matches(self):
         with patch.object(app.st,'caption') as caption,patch.object(app.st,'selectbox') as selector:
