@@ -4,6 +4,8 @@ Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty od
 
 ## 2026-12-15
 
+- Obie drużyny strzelą: szansa na karcie, w prognozie i przeglądzie kolejki. W prognozie osobno pokazano częstość w lidze przed meczem. Bez zmian modelu.
+
 - Przegląd kolejki: zapis Over jak w Tendencjach, małe herby i sortowanie od największej szansy, bez zmian prognoz.
 
 - Zakładka Tendencje: porównanie częstości goli, rożnych i żółtych kartek, tło ligi i pełne liczebności po rozwinięciu. Bez nowych źródeł i bez zmian modelu.

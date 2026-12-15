@@ -116,11 +116,15 @@ h1,h2,h3 { letter-spacing: -.025em; }
  .match-card { padding:12px; }
  .match-line .club { flex-wrap:wrap; overflow-wrap:anywhere; }
  .match-line .club img { width:27px;height:27px; }
- .forecast-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
-.forecast-grid { grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 10px; }
+.forecast-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:6px;margin:6px 0 10px; }
+@media(max-width:560px) { .forecast-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.card-btts { display:flex; flex-wrap:wrap; gap:3px 6px; align-items:baseline; margin:5px 0 0;
+             color:var(--card-muted); font-size:.78rem; }
+.card-btts b { color:var(--card-text); font-variant-numeric:tabular-nums; }
 .forecast-grid .stats-tile, .market-grid .outcome, .forecast-outcomes .outcome { padding:8px;border-radius:8px;min-width:0;background:var(--card-bg); }
 .forecast-grid .stats-tile strong, .market-grid .outcome strong, .forecast-outcomes .outcome strong { font-size:1.15rem;line-height:1.3;display:block;font-variant-numeric:tabular-nums; }
+.forecast-grid .forecast-btts strong { font-size:1rem; }
 .forecast-grid .stats-tile small, .market-grid .outcome small, .forecast-outcomes .outcome small { font-size:.75rem;line-height:1.4;overflow-wrap:anywhere; }
 .market-grid, .forecast-outcomes { gap:6px;margin:6px 0; }
 .market-grid .market-pair { display:flex;justify-content:space-between;gap:3px;flex-wrap:wrap; }
@@ -849,11 +853,14 @@ def match_context_signals(current, home, away, kickoff):
     return signals
 
 
+BTTS_LABEL = 'Obie drużyny strzelą'
+
+
 LEAGUE_TRENDS = {
     'Rożne · Over 9.5': ('HC', 'AC', 10),
     'Żółte kartki · Over 3.5': ('HY', 'AY', 4),
     'Gole · Over 2.5': ('FTHG', 'FTAG', 3),
-    'Obie drużyny strzelą': ('FTHG', 'FTAG', None),
+    BTTS_LABEL: ('FTHG', 'FTAG', None),
 }
 LEAGUE_TREND_MIN = 8
 
@@ -1274,15 +1281,24 @@ def league_threshold_counts(league_results, kickoff, fields, threshold):
     # Season results contain dates, not reliable finish times. Exclude the whole match day.
     match_day = warsaw_time(kickoff).tz_localize(None).normalize()
     prior = league_results.loc[league_results.Date < match_day, list(fields)].dropna()
-    totals = prior.sum(axis=1)
-    return int(totals.ge(threshold).sum()), len(totals)
+    hits = prior.gt(0).all(axis=1) if threshold is None else prior.sum(axis=1).ge(threshold)
+    return int(hits.sum()), len(prior)
+
+
+def btts_probability(matrix):
+    return float(matrix[1:, 1:].sum()) if matrix is not None else None
+
+
+def btts_chance(matrix):
+    chance = btts_probability(matrix)
+    return 'Brak danych' if chance is None else f'{chance:.1%}'.replace('.', ',')
 
 
 def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
-                          fixture_id=None, card_visible=False, league_results=None):
+                          fixture_id=None, card_visible=False, league_results=None, goal_matrix=None):
     widget_id = f'fixture_{int(fixture_id)}' if pd.notna(fixture_id) else f'{home}_{away}_{kickoff.isoformat()}'
     goals = forecasts['Gole']
-    matrix = score_matrix(*goals[:2]) if goals is not None else None
+    matrix = goal_matrix if goal_matrix is not None else (score_matrix(*goals[:2]) if goals is not None else None)
     match_models = {}
     st.markdown('**Szanse na zdarzenia**')
     tiles = []
@@ -1297,7 +1313,16 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
             chance = f'{model.sf(threshold - 1):.1%}'.replace('.', ',') + ' szans'
         tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
                      f'<strong class="over-line">{over_line(threshold)}</strong><small>{chance}</small></div>')
+    chance = btts_chance(matrix)
+    if matrix is not None:
+        chance += ' szans'
+    tiles.append(f'<div class="stats-tile forecast-tile forecast-btts"><small>Gole</small>'
+                 f'<strong>{BTTS_LABEL}</strong><small>{chance}</small></div>')
     st.markdown('<div class="stats-grid forecast-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
+    if league_results is not None:
+        hits, sample = league_threshold_counts(league_results, kickoff, ('FTHG', 'FTAG'), None)
+        if sample:
+            st.caption(f'{BTTS_LABEL} · w lidze przed meczem: {hits / sample:.0%} ({hits}/{sample} meczów).')
 
     if matrix is not None:
         probabilities = goal_outcomes(matrix)
@@ -1606,8 +1631,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
     h_html, a_html = escape(h), escape(a)
     if forecasts is None:
         forecasts = match_forecasts(history, h, a, row.Data, tau)
-    probabilities = None
-    exact_score = ''
+    probabilities = matrix = None
+    exact_score = card_btts = ''
     final_label = '<small>Wynik końcowy</small>' if row.Status == 'FINISHED' else ''
     score = f'<div class="score">{escape(row.Wynik)}{final_label}</div>'
     if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—' and forecasts['Gole']:
@@ -1615,6 +1640,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
         matrix = score_matrix(*rates)
         gh, ga, probability = leading_scores(matrix)[0]
         probabilities = goal_outcomes(matrix)
+        card_btts = (f'<div class="card-btts"><span>{BTTS_LABEL}</span>'
+                     f'<b>{btts_chance(matrix)} szans</b></div>')
         chance = f'{probability:.1%}'.replace('.', ',')
         score = '<span aria-hidden="true">–</span>'
         exact_score = ('<div class="exact-score"><span>Najczęstszy dokładny wynik</span>'
@@ -1643,7 +1670,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
             prices = render_market_odds(row, forecasts, snapshot)
             with forecast_panel:
                 render_match_forecast(forecasts, h, a, row.Data, market_visible=bool(prices), fixture_id=row.FixtureID,
-                                      card_visible=probabilities is not None, league_results=current)
+                                      card_visible=probabilities is not None, league_results=current, goal_matrix=matrix)
             compact_odds = ''
             if probabilities is not None or prices:
                 fields = []
@@ -1660,7 +1687,7 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
                         f'{score}'
                         f'<div class="club">{a_html}{crest(row.AwayID)}</div></div>'
                         f'<div class="match-meta">{warsaw_time(row.Data):%d.%m.%Y %H:%M %Z} · {escape(status)}</div>'
-                        f'{compact_odds}{exact_score}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
+                        f'{compact_odds}{exact_score}{card_btts}<div class="form-row"><span>{form_badges(form(before,h))}</span><span>{form_badges(form(before,a))}</span></div></div>',
                         unsafe_allow_html=True)
         with statistics:
             render_match_statistics(row, current, before, tau, f'{code}_{identity}')
@@ -1712,19 +1739,25 @@ ROUND_THRESHOLDS = {
     f'{label} · {over_line(threshold)}': (label, threshold)
     for label, threshold in DEFAULT_EVENT_THRESHOLDS.items()
 }
+ROUND_THRESHOLDS[BTTS_LABEL] = ('Gole', None)
 
 
 def threshold_probability(label, estimate, threshold):
     if estimate is None:
         return None
-    distribution = (goal_total_distribution(score_matrix(*estimate[:2])) if label == 'Gole'
-                    else forecast_count_model(label, estimate))
+    if label == 'Gole':
+        matrix = score_matrix(*estimate[:2])
+        if threshold is None:
+            return btts_probability(matrix)
+        distribution = goal_total_distribution(matrix)
+    else:
+        distribution = forecast_count_model(label, estimate)
     return float(distribution.sf(threshold - 1))
 
 
 def render_round_review(games, forecasts, key):
     with st.expander('Przegląd kolejki', expanded=False):
-        st.caption('Nadchodzące mecze kolejki · suma zdarzeń obu drużyn.')
+        st.caption('Nadchodzące mecze kolejki · szanse według modelu.')
         if games.empty:
             st.caption('Brak nadchodzących zaplanowanych meczów w tej kolejce.')
             return

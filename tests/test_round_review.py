@@ -31,7 +31,8 @@ class ReviewTests(unittest.TestCase):
         for label,threshold in app.ROUND_THRESHOLDS.values():
             estimate=estimates[label]
             model=app.goal_total_distribution(app.score_matrix(*estimate[:2])) if label=='Gole' else app.forecast_count_model(label,estimate)
-            self.assertEqual(app.threshold_probability(label,estimate,threshold),float(model.sf(threshold-1)))
+            expected = app.score_matrix(*estimate[:2])[1:, 1:].sum() if threshold is None else model.sf(threshold - 1)
+            self.assertEqual(app.threshold_probability(label, estimate, threshold), float(expected))
             self.assertIsNone(app.threshold_probability(label,None,threshold))
         self.assertEqual(app.threshold_probability('Żółte kartki',(0,0),4),0)
 
@@ -72,7 +73,7 @@ class ReviewTests(unittest.TestCase):
             app.render_round_review(games, forecasts, 'test')
         markup = html.call_args.args[0]
         self.assertEqual(list(app.ROUND_THRESHOLDS), [
-            'Gole · Over 2.5', 'Rzuty rożne · Over 9.5', 'Żółte kartki · Over 3.5',
+            'Gole · Over 2.5', 'Rzuty rożne · Over 9.5', 'Żółte kartki · Over 3.5', app.BTTS_LABEL,
         ])
         order = [markup.index(f'<span>{name}</span>') for name in ['Higher', 'Early', 'Tied', 'Zero', 'Missing']]
         self.assertEqual(order, sorted(order))
@@ -86,3 +87,15 @@ class ReviewTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+def test_btts_uses_joint_matrix_and_only_completed_prior_rows():
+    import numpy as np
+    matrix = np.array([[.15, .20], [.25, .40]])
+    assert app.btts_chance(matrix) == '40,0%'
+    assert app.btts_chance(None) == 'Brak danych'
+    df = pd.DataFrame({
+        'Date': pd.to_datetime(['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']),
+        'FTHG': [3, 0, 1, 1, 2],
+        'FTAG': [1, 4, None, 1, 2],
+    })
+    assert app.league_threshold_counts(df, pd.Timestamp('2026-12-15 18:00Z'), ('FTHG', 'FTAG'), None) == (1, 2)
