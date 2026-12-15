@@ -3,6 +3,11 @@
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-15
+
+- Dodano zwijany terminarz Dziś i jutro, pobierany jednym żądaniem i tylko po kliknięciu.
+- Widok mobilny: dokładny wynik prognozy zajmuje mniej miejsca niż szanse 1X2; wynik zakończonego meczu bez zmian.
+- Najwyżej jedna różnica historyczna na klub po sprawdzeniu liczebności, porównaniu z resztą ligi oraz korekcie pięciu porównań.
+- Bez zmian w obliczaniu prognoz, zapisie prognoz i źródłach danych. Aby wycofać te zmiany, wystarczy odwrócić wspólny commit z terminarzem i zmianami widoku.
 - Historia i Statystyki meczu to jedna zakładka: porównanie drużyn i ostatnie mecze na wierzchu, a rozkłady i średnie ważone w rozwijanych sekcjach. Po meczu rzeczywiste statystyki pojawiają się na górze.
 - W kafelkach wyróżniono próg Over, a procent przeniesiono niżej. Suwaki i wynik pod nimi stosują ten sam zapis progu.
 - W Prognozach kafelki pokazują szanse na Over 2,5 gola, 9,5 rożnego i 3,5 żółtej kartki. Średnie i podział na drużyny pozostają pod suwakiem. Bez zmian w modelu.

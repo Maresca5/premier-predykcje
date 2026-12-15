@@ -4,7 +4,8 @@ from forecast_store import ForecastDatabaseError, observation, postgres_observat
 import os
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
+from hashlib import blake2b
 from html import escape
 from io import StringIO
 
@@ -13,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
-from scipy.stats import nbinom, poisson, rv_discrete
+from scipy.stats import fisher_exact, hypergeom, nbinom, poisson, rv_discrete
 
 LIGI = {
     'Premier League': ('E0', 2021, 30),
@@ -62,6 +63,15 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .exact-score small { color:var(--card-muted); font-size:inherit; }
 .exact-score-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; }
 .exact-score-value b { font-size:1.04rem; font-variant-numeric:tabular-nums; }
+.calendar-list { display:grid; gap:4px; }
+.calendar-match { border-bottom:1px solid var(--card-border); padding:5px 2px; font-size:.86rem;
+ overflow-wrap:anywhere; }
+.calendar-match small { display:block; font-size:.73rem; color:var(--card-muted); }
+@media (max-width:560px) {
+ .exact-score { border:0; padding:2px 0; margin-top:5px; font-size:.72rem; color:var(--card-muted); gap:2px 6px; }
+ .exact-score-value { gap:3px 6px; }
+ .exact-score-value b { font-size:.8rem; color:var(--card-text); }
+}
 .match-meta { text-align:center;color:var(--card-muted);font-size:.72em;margin-top:8px; }
 .form-row { display:flex;justify-content:space-between;margin-top:9px;gap:8px; }
 .form-badge { display:inline-block;text-align:center;border-radius:5px;padding:2px 6px;font-weight:700;font-size:.72em;margin:1px;color:#fff; }
@@ -348,6 +358,99 @@ def load_fixtures(competition, year, api_key):
         return filtered, '' if filtered else 'API nie zwróciło terminarza bieżącego sezonu.'
     except (requests.RequestException, ValueError) as exc:
         return [], f'Nie udało się pobrać terminarza: {type(exc).__name__}'
+
+
+MATCH_DAY_STATUSES = {
+    'SCHEDULED': 'Zaplanowany', 'TIMED': 'Zaplanowany', 'IN_PLAY': 'W trakcie', 'PAUSED': 'Przerwa',
+    'FINISHED': 'Zakończony', 'POSTPONED': 'Przełożony', 'SUSPENDED': 'Wstrzymany',
+    'CANCELLED': 'Odwołany', 'AWARDED': 'Walkower',
+}
+
+
+def calendar_rows(matches, day):
+    league_names = {LEAGUE_ICONS[code]: name for name, (code, _, _) in LIGI.items()}
+    last = day + timedelta(days=1)
+    rows, seen = [], set()
+    for match in matches:
+        if not isinstance(match, dict):
+            continue
+        fixture = match.get('id')
+        competition, home_team, away_team = (match.get(k) for k in ('competition', 'homeTeam', 'awayTeam'))
+        if not all(isinstance(item, dict) for item in (competition, home_team, away_team)):
+            continue
+        league = league_names.get(competition.get('code'))
+        home, away = home_team.get('shortName') or home_team.get('name'), away_team.get('shortName') or away_team.get('name')
+        if type(fixture) is not int or fixture in seen or not league or not all(isinstance(team, str) and team.strip() for team in (home, away)):
+            continue
+        kickoff = pd.to_datetime(match.get('utcDate'), utc=True, errors='coerce')
+        if pd.isna(kickoff):
+            continue
+        local = kickoff.tz_convert('Europe/Warsaw')
+        if not day <= local.date() <= last:
+            continue
+        status = match.get('status')
+        if status not in MATCH_DAY_STATUSES:
+            continue
+        seen.add(fixture)
+        approximate = status in ('SCHEDULED', 'POSTPONED', 'CANCELLED', 'SUSPENDED')
+        label = 'Godzina do potwierdzenia' if status == 'SCHEDULED' else ('—' if approximate else local.strftime('%H:%M'))
+        rows.append((local.date(), local, league, home, away, label, MATCH_DAY_STATUSES[status]))
+    return sorted(rows, key=lambda row: (row[0], row[1], row[2], row[3]))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_match_calendar(day, api_key):
+    """Single cached Football-Data.org call, exclusively after explicit request."""
+    if not api_key:
+        return [], 'Terminarz jest niedostępny bez konfiguracji Football-Data.org.'
+    try:
+        # dateTo is exclusive; pad in UTC then filter for the two Warsaw dates.
+        response = requests.get('https://api.football-data.org/v4/matches',
+                                params={'dateFrom': (day - timedelta(days=1)).isoformat(),
+                                        'dateTo': (day + timedelta(days=2)).isoformat(),
+                                        'competitions': ','.join(LEAGUE_ICONS.values())},
+                                headers={'X-Auth-Token': api_key}, timeout=15)
+        response.raise_for_status()
+        payload = response.json()
+        matches = payload.get('matches') if isinstance(payload, dict) else None
+        if not isinstance(matches, list):
+            raise ValueError('invalid matches shape')
+        return calendar_rows(matches, day), ''
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return [], 'Nie udało się teraz pobrać terminarza. Wybór pojedynczej ligi nadal działa niezależnie.'
+
+
+def render_match_calendar(api_key):
+    day = pd.Timestamp.now(tz='Europe/Warsaw').date()
+    with st.expander('Dziś i jutro · terminarz lig'):
+        if not api_key:
+            st.caption('Terminarz jest niedostępny bez konfiguracji Football-Data.org.')
+            return
+        if st.button('Pokaż mecze', key='match_calendar_load'):
+            results, error = load_match_calendar(day, api_key)
+            st.session_state['match_calendar'] = (day, results, error)
+        stored = st.session_state.get('match_calendar')
+        if not stored or stored[0] != day:
+            st.caption('Mecze z obsługiwanych lig. Godziny w czasie polskim.')
+            return
+        _, rows, error = stored
+        if error:
+            st.caption(error)
+            return
+        for offset, label in enumerate(('Dziś', 'Jutro')):
+            current = day + timedelta(days=offset)
+            entries = [row for row in rows if row[0] == current]
+            st.markdown(f'**{label} · {current:%d.%m}**')
+            if not entries:
+                st.caption('Brak meczów w dostępnych ligach.')
+                continue
+            cards = []
+            for _, _, league, home, away, kickoff, status in entries:
+                time_status = status if kickoff == '—' else f'{kickoff} · {status}'
+                cards.append(f'<div class="calendar-match"><b>{escape(home)} – {escape(away)}</b>'
+                             f'<small>{escape(league)} · {escape(time_status)}</small></div>')
+            st.markdown('<div class="calendar-list">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
+        st.caption('Terminarz Football-Data.org · czas polski.')
 
 
 def names_from_results(current, dated_matches):
@@ -637,69 +740,114 @@ def render_recent(df, team, venue='Ogółem'):
     st.markdown('<div class="compare">' + ''.join(rows) + '</div>', unsafe_allow_html=True)
 
 
+def _holm_rejections(p_values, alpha=.05):
+    """Holm step-down over all five predeclared outcomes for one club."""
+    rejected = set()
+    for rank, (name, p_value) in enumerate(sorted(p_values.items(), key=lambda item: item[1])):
+        if p_value > alpha / (len(p_values) - rank):
+            break
+        rejected.add(name)
+    return rejected
+
+
+def _stratified_fisher(tables):
+    """Exact conditional two-sided contrast; at most one observation per match."""
+    distribution, observed = np.array([1.]), 0
+    for team_hits, team_n, other_hits, other_n in tables:
+        hits, total = team_hits + other_hits, team_n + other_n
+        distribution = np.convolve(distribution, hypergeom.pmf(np.arange(team_n + 1), total, hits, team_n))
+        observed += team_hits
+    selected = distribution[observed]
+    return min(1., float(distribution[distribution <= selected * (1 + 1e-12)].sum()))
+
+
+def _context_cards(cards, played, at_home, at_away, rest, reference_home):
+    # Assign one role to each reference match independent of the card outcomes.
+    # Both sides from the same match never enter the same reference comparison.
+    # Condition on venue and standardize the reference to the club's role mix.
+    tables = []
+    for field, role, single in (('HY', at_home, reference_home), ('AY', at_away, ~reference_home)):
+        observed = cards.loc[role & played, field].dropna()
+        comparison = cards.loc[rest & played & single, field].dropna()
+        if len(observed) and not len(comparison):
+            return None
+        if len(observed):
+            tables.append((int(observed.ge(2).sum()), len(observed),
+                           int(comparison.ge(2).sum()), len(comparison)))
+    team_n, other_n = sum(t[1] for t in tables), sum(t[3] for t in tables)
+    if team_n < 15 or other_n < 40:
+        return None
+    other_rate = sum(n * h0/n0 for _, n, h0, n0 in tables) / team_n
+    return (sum(t[0] for t in tables), team_n, sum(t[2] for t in tables), other_n,
+            _stratified_fisher(tables), other_rate, 'Reszta ligi · wg miejsca')
+
+
 def match_context_signals(current, home, away, kickoff):
-    """One descriptive, comparable league contrast per club, using only prior dates."""
+    """One vetted historical contrast per club, against other games from earlier days of the same season."""
     match_day = warsaw_time(kickoff).tz_localize(None).normalize()
-    prior = current.loc[current.Date < match_day]
+    season_start = pd.Timestamp(match_day.year - (match_day.month < 7), 7, 1)
+    prior = current.loc[(current.Date >= season_start) & (current.Date < match_day)]
     goals = prior.reindex(columns=['FTHG', 'FTAG'])
     corners = prior.reindex(columns=['HC', 'AC'])
     cards = prior.reindex(columns=['HY', 'AY'])
     played = goals.notna().all(axis=1)
-    events = [
-        ('Obie drużyny strzelały', goals.gt(0).all(axis=1).where(played), None),
-        ('Co najmniej 3 gole w meczu', goals.sum(axis=1, min_count=2).ge(3).where(played), None),
-        ('Co najmniej 10 rożnych w meczu',
-         corners.sum(axis=1, min_count=2).ge(10).where(played & corners.notna().all(axis=1)), None),
-        ('Co najmniej 4 żółte kartki w meczu',
-         cards.sum(axis=1, min_count=2).ge(4).where(played & cards.notna().all(axis=1)), None),
-        ('Co najmniej 2 żółte kartki dla klubu',
-         cards.HY.ge(2).where(played & cards.HY.notna()), cards.AY.ge(2).where(played & cards.AY.notna())),
-    ]
+    events = {
+        'Obie drużyny strzelały': goals.gt(0).all(axis=1).where(played),
+        'Co najmniej 3 gole w meczu': goals.sum(axis=1, min_count=2).ge(3).where(played),
+        'Co najmniej 10 rożnych w meczu': corners.sum(axis=1, min_count=2).ge(10).where(played & corners.notna().all(axis=1)),
+        'Co najmniej 4 żółte kartki w meczu': cards.sum(axis=1, min_count=2).ge(4).where(played & cards.notna().all(axis=1)),
+    }
+    reference_home = pd.Series(
+        [blake2b(f'{r.Date.isoformat()}|{r.HomeTeam}|{r.AwayTeam}'.encode(), digest_size=1).digest()[0] < 128
+         for r in prior.itertuples(index=False)], index=prior.index, dtype=bool)
     signals = []
-    for club, home_role in ((home, True), (away, False)):
-        at_home, away_from_home = prior.HomeTeam.eq(club), prior.AwayTeam.eq(club)
-        candidates = []
-        for label, h_event, a_event in events:
-            symmetric = a_event is None
-            if symmetric:
-                a_event = h_event
-            if home_role:
-                role_event, subgroup, scope = h_event, h_event[at_home].dropna(), 'U siebie'
-            else:
-                role_event, subgroup, scope = a_event, a_event[away_from_home].dropna(), 'Na wyjeździe'
-            league = role_event.dropna()
-            league_label = 'Liga' if symmetric else ('Gospodarze w lidze' if home_role else 'Goście w lidze')
-            if len(subgroup) < 8:
-                subgroup = pd.concat([h_event[at_home], a_event[away_from_home]]).dropna()
-                scope = 'Dom i wyjazd'
-                if not symmetric:
-                    league = pd.concat([h_event, a_event]).dropna()
-                    league_label = 'Drużyny w lidze'
-            if len(subgroup) < 8 or len(league) < 40:
+    for club in (home, away):
+        at_home, at_away = prior.HomeTeam.eq(club), prior.AwayTeam.eq(club)
+        involving = at_home | at_away
+        if (involving & played).sum() < 15:
+            continue
+        tests = {}
+        card_label = 'Co najmniej 2 żółte kartki dla klubu'
+        for label, event in events.items():
+            subgroup, rest = event[involving].dropna(), event[~involving].dropna()
+            if len(subgroup) < 15 or len(rest) < 40:
+                tests[label] = None
                 continue
-            club_hits, league_hits = int(subgroup.sum()), int(league.sum())
-            delta = club_hits / len(subgroup) - league_hits / len(league)
-            if abs(delta) >= .15 - 1e-12:
-                candidates.append((club, label, scope, club_hits, len(subgroup), league_hits, len(league),
-                                   league_label, delta))
+            hits, rest_hits = int(subgroup.sum()), int(rest.sum())
+            p_value = fisher_exact([[hits, len(subgroup) - hits], [rest_hits, len(rest) - rest_hits]]).pvalue
+            tests[label] = (hits, len(subgroup), rest_hits, len(rest), p_value,
+                            rest_hits / len(rest), 'Reszta ligi')
+        tests[card_label] = _context_cards(cards, played, at_home, at_away, ~involving, reference_home)
+        passing = _holm_rejections({label: stats[4] if stats is not None else 1. for label, stats in tests.items()})
+        candidates = []
+        for label, stats in tests.items():
+            if label not in passing or stats is None:
+                continue
+            hits, sample, rest_hits, rest_n, _, rest_rate, rest_label = stats
+            delta = hits / sample - rest_rate
+            if abs(delta) > .15:
+                candidates.append((club, label, 'Dom i wyjazd', hits, sample, rest_hits, rest_n,
+                                   rest_label, rest_rate, delta))
         if candidates:
             signals.append(max(candidates, key=lambda signal: abs(signal[-1])))
     return signals
 
 
 def render_match_context_signals(signals):
+    st.markdown('**Co wyróżnia drużyny**')
     if not signals:
+        st.caption('Na razie bez wyraźnych różnic na tle ligi.')
         return
     cards = []
-    for club, label, scope, hits, sample, league_hits, league_sample, league_label, delta in signals:
+    for club, label, scope, hits, sample, league_hits, league_sample, league_label, league_rate, delta in signals:
         direction = 'częściej' if delta > 0 else 'rzadziej'
+        size = f'n={league_sample}' if label.endswith('dla klubu') else f'{league_hits}/{league_sample}'
         cards.append(f'<div class="context-signal"><strong class="context-signal-title">{escape(club)} · {escape(label)}</strong>'
-                     f'<small class="context-signal-scope">{scope} · {direction} niż w lidze</small>'
+                     f'<small class="context-signal-scope">{scope} · {direction} niż w pozostałych meczach ligi</small>'
                      f'<div class="context-signal-values"><span>Klub <strong>{hits/sample:.0%}</strong> <small>({hits}/{sample})</small></span>'
-                     f'<span>{league_label} <strong>{league_hits/league_sample:.0%}</strong> <small>({league_hits}/{league_sample})</small></span></div></div>')
-    st.markdown('**Co wyróżnia drużyny**')
+                     f'<span>{league_label} <strong>{league_rate:.0%}</strong> <small>({size})</small></span></div></div>')
     st.markdown('<div class="context-signals">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
-    st.caption('Rozegrane mecze tego sezonu przed spotkaniem. Odsetki opisują historię, nie prognozę.')
+    st.caption('Bieżący sezon, tylko wcześniejsze dni. Porównanie pomija mecze badanego klubu po stronie ligi. To historia, nie prognoza.')
 
 
 def narrative(df, team):
@@ -1589,6 +1737,7 @@ def main():
     logo_class = ' class="premier-league-logo"' if code == 'E0' else ''
     st.markdown(f'<div class="hero"><img{logo_class} src="{logo}" alt="">'
                 f'<div><strong>Zipybets · {escape(league)}</strong><small>Sezon {season_label(year)} · {len(current)} zakończonych meczów{freshness}</small></div></div>', unsafe_allow_html=True)
+    render_match_calendar(key)
     if error:
         st.warning('Nie udało się pobrać bieżącego CSV. Nie zastępuję go wynikami starego sezonu.')
     if notice:
