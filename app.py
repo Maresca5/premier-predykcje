@@ -80,6 +80,7 @@ h1,h2,h3 { letter-spacing: -.025em; }
 .stats-tile small { display:block;color:var(--card-muted);font-size:.73em; }
 .stats-tile strong { font-size:1.45em; }
 .forecast-tile { min-width:0; }
+.forecast-grid .forecast-tile strong.over-line { font-size:clamp(.875rem, 3.8vw, 1.15rem);white-space:nowrap; }
 .outcome-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0; }
 .outcome { border:1px solid var(--card-border);border-radius:8px;padding:8px 10px;color:var(--card-text); }
 .outcome small { display:block;color:var(--card-muted);font-size:.77rem;line-height:1.2; }
@@ -1029,6 +1030,11 @@ COUNT_THRESHOLDS = {'Rzuty rożne': (8, 9, 10, 11, 12), 'Żółte kartki': (3, 4
 DEFAULT_EVENT_THRESHOLDS = {'Gole': 3, 'Rzuty rożne': 10, 'Żółte kartki': 4}
 
 
+def over_line(threshold):
+    """Label for the smallest included whole number of events."""
+    return f'Over {threshold - 0.5:.1f}'
+
+
 def league_threshold_counts(league_results, kickoff, fields, threshold):
     # Season results contain dates, not reliable finish times. Exclude the whole match day.
     match_day = warsaw_time(kickoff).tz_localize(None).normalize()
@@ -1047,18 +1053,15 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
     tiles = []
     for label, threshold in DEFAULT_EVENT_THRESHOLDS.items():
         estimate = forecasts[label]
-        line = f'{threshold - 0.5:.1f}'.replace('.', ',')
         if estimate is None:
-            value = '—'
-            limit = 'Brak danych'
+            chance = 'Brak danych'
         else:
             model = (goal_total_distribution(matrix) if label == 'Gole'
                      else forecast_count_model(label, estimate))
             match_models[label] = model
-            value = f'{model.sf(threshold - 1):.1%}'.replace('.', ',')
-            limit = f'Over&nbsp;{line} ({threshold}+)'
+            chance = f'{model.sf(threshold - 1):.1%}'.replace('.', ',') + ' szans'
         tiles.append(f'<div class="stats-tile forecast-tile"><small>{label}</small>'
-                     f'<strong>{value}</strong><small>{limit}</small></div>')
+                     f'<strong class="over-line">{over_line(threshold)}</strong><small>{chance}</small></div>')
     st.markdown('<div class="stats-grid forecast-grid">' + ''.join(tiles) + '</div>', unsafe_allow_html=True)
 
     if matrix is not None:
@@ -1091,11 +1094,11 @@ def render_match_forecast(forecasts, home, away, kickoff, market_visible=False,
             st.markdown(f'**Typowy zakres: {format_typical_range(match_model)}**')
             options = COUNT_THRESHOLDS[label]
             threshold = st.select_slider(
-                'Próg łącznie (co najmniej)', options=options,
-                value=DEFAULT_EVENT_THRESHOLDS[label],
+                'Próg łącznie', options=options,
+                value=DEFAULT_EVENT_THRESHOLDS[label], format_func=over_line,
                 key=f'threshold_{widget_id}_{label}')
             chance = f'{match_model.sf(threshold - 1):.1%}'.replace('.', ',')
-            st.markdown(f'<div class="compact-prob"><span>Szansa na {threshold}+</span><strong>{chance}</strong></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="compact-prob"><span>{over_line(threshold)}</span><strong>{chance}</strong></div>', unsafe_allow_html=True)
             if league_results is not None:
                 hits, sample = league_threshold_counts(league_results, kickoff, fields, threshold)
                 if sample:
