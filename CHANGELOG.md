@@ -2,6 +2,12 @@
 
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
+## 2026-12-21
+
+- Przy otwarciu ligi prognozy zapisują się także dla potwierdzonych meczów z najbliższych 72 godzin poza wybraną kolejką, bez dodatkowych pobrań i zmian modelu.
+- Porównanie po meczu wymaga tej samej godziny rozpoczęcia co zapis przedmeczowy; sam odczyt nie tworzy tabeli.
+- Dodano niezależny proces zapisu z prywatnego pakietu danych. Harmonogram pozostaje wyłączony do czasu potwierdzenia źródła i pokrycia. Zobacz [instrukcję](ARCHIVE.md).
+
 ## 2026-12-15
 
 - Obie drużyny strzelą: szansa na karcie, w prognozie i przeglądzie kolejki. W prognozie osobno pokazano częstość w lidze przed meczem. Bez zmian modelu.

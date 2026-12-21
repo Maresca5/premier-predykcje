@@ -1533,55 +1533,76 @@ def _market_fetch(code, db, key):
         return {'ok': False}, {}
 
 
-def render_observation(row, forecasts, current, code):
-    finished = row.Status == 'FINISHED'
+def archive_backend():
     dsn = os.getenv('ZIPYBETS_FORECAST_DATABASE_URL')
     path = os.getenv('ZIPYBETS_FORECAST_DB')
-    if finished:
-        st.markdown('**Przed meczem / po meczu**')
-    if pd.isna(row.FixtureID) or not (dsn or (path and os.path.isabs(path))):
-        if finished:
-            st.caption('Brak potwierdzonego zapisu przedmeczowego.')
+    if dsn:
+        return lambda fixture, kickoff, payload=None: postgres_observation(dsn, fixture, kickoff, payload)
+    if path and os.path.isabs(path):
+        return lambda fixture, kickoff, payload=None: observation(path, fixture, kickoff, payload)
+    return None
+
+
+def archive_payload(row, forecasts, current, now):
+    if (pd.isna(row.FixtureID) or pd.isna(row.Data) or row.Data <= now
+            or row.Status not in ('TIMED', 'SCHEDULED') or row.Wynik != '—'
+            or getattr(row, 'Unmapped', ()) or not any(forecasts.values())):
+        return None
+    if ((current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
+            & (current.Date == row.Data.normalize())).any():
+        return None
+    payload = {label: list(value[:2]) if value else None for label, value in forecasts.items()}
+    goals = forecasts['Gole']
+    payload['1X2'] = goal_outcomes(score_matrix(*goals[:2])) if goals else None
+    return payload
+
+
+def archive_candidates(schedule, now, hours=72):
+    if schedule.empty:
+        return schedule
+    return schedule.loc[schedule.Status.eq('TIMED') & schedule.Wynik.eq('—')
+                        & schedule.FixtureID.notna() & schedule.Data.gt(now)
+                        & schedule.Data.le(now + pd.Timedelta(hours=hours))]
+
+
+def archive_pending(row, forecasts, current, code, now, backend):
+    payload = archive_payload(row, forecasts, current, now)
+    if payload is None:
+        return None
+    kickoff = row.Data.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    return backend(f'football-data.org/{code}/{int(row.FixtureID)}', kickoff, payload)
+
+
+def render_observation(row, current, code):
+    st.markdown('**Przed meczem / po meczu**')
+    backend = archive_backend()
+    if pd.isna(row.FixtureID) or backend is None:
+        st.caption('Brak potwierdzonego zapisu przedmeczowego.')
         return
     kickoff = row.Data.strftime('%Y-%m-%dT%H:%M:%S.000Z')
-    payload = None
-    if row.Status in ('TIMED', 'SCHEDULED') and row.Wynik == '—' and any(forecasts.values()):
-        if ((current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
-                & (current.Date == row.Data.normalize())).any():
-            return
-        payload = {label: list(value[:2]) if value else None for label, value in forecasts.items()}
-        goals = forecasts['Gole']
-        payload['1X2'] = goal_outcomes(score_matrix(*goals[:2])) if goals else None
-    if payload is None and not finished:
-        return
     try:
-        fixture = f'football-data.org/{code}/{int(row.FixtureID)}'
-        if dsn:
-            record = postgres_observation(dsn, fixture, kickoff, payload)
-        else:
-            record = observation(path, fixture, kickoff, payload)
+        record = backend(f'football-data.org/{code}/{int(row.FixtureID)}', kickoff)
     except ForecastDatabaseError as exc:
         st.caption(str(exc))
         return
     except (OSError, sqlite3.Error, ValueError):
         st.caption('Magazyn prognoz jest niedostępny.')
         return
-    if finished:
-        if not record:
-            st.caption('Brak zapisu sprzed rozpoczęcia spotkania.')
-            return
-        saved, version, data = record
-        st.caption(f'Zapis UTC: {saved} · {version}')
-        chances = data['1X2']
-        before = ' / '.join(f'{p:.1%}' for p in chances) if chances else 'Brak'
-        rows = [{'Miara': '1 / X / 2', 'Przed meczem': before, 'Po meczu': row.Wynik}]
-        game = current[(current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
-                       & (current.Date == row.Data.normalize())]
-        for label, fields, _ in FORECAST_METRICS:
-            actual = game.iloc[0][list(fields)] if len(game) == 1 else None
-            rows.append({'Miara': label, 'Przed meczem': f'{sum(data[label]):.1f}' if data[label] else 'Brak',
-                         'Po meczu': str(int(actual.sum())) if actual is not None and actual.notna().all() else 'Brak'})
-        st.dataframe(pd.DataFrame(rows), hide_index=True)
+    if not record:
+        st.caption('Brak zapisu sprzed rozpoczęcia spotkania.')
+        return
+    saved, version, data = record
+    st.caption(f'Zapis UTC: {saved} · {version}')
+    chances = data['1X2']
+    before = ' / '.join(f'{p:.1%}' for p in chances) if chances else 'Brak'
+    rows = [{'Miara': '1 / X / 2', 'Przed meczem': before, 'Po meczu': row.Wynik}]
+    game = current[(current.HomeTeam == row.Gospodarz) & (current.AwayTeam == row.Gość)
+                   & (current.Date == row.Data.normalize())]
+    for label, fields, _ in FORECAST_METRICS:
+        actual = game.iloc[0][list(fields)] if len(game) == 1 else None
+        rows.append({'Miara': label, 'Przed meczem': f'{sum(data[label]):.1f}' if data[label] else 'Brak',
+                     'Po meczu': str(int(actual.sum())) if actual is not None and actual.notna().all() else 'Brak'})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
 
@@ -1661,8 +1682,8 @@ def render_match(row, current, history, standings, tau, code, snapshot=None, for
     with st.expander('Prognozy i szczegóły · Gole · Rożne · Kartki'):
         forecast, statistics, ctx, h2h = st.tabs(['Prognozy', 'Statystyki', 'Kontekst', 'H2H'])
         with forecast:
-            render_observation(row, forecasts, current, code)
             if row.Status == 'FINISHED':
+                render_observation(row, current, code)
                 st.caption('Poniższe prognozy odtworzono obecną wersją modelu.')
             forecast_panel = st.container()
             if row.Status in ('SCHEDULED', 'TIMED') and row.Wynik == '—':
@@ -1805,6 +1826,25 @@ def render_round(schedule, current, history, standings, tau, code, year):
     candidates = games.loc[upcoming & (games.Wynik == '—')]
     forecasts = {row.Index: match_forecasts(history, row.Gospodarz, row.Gość, row.Data, tau)
                  for row in candidates.itertuples()}
+    backend = archive_backend()
+    if backend is not None:
+        # Keep coverage of the selected round and additionally capture nearby
+        # confirmed fixtures in this already-loaded league, without rendering them.
+        nearby = archive_candidates(schedule, now)
+        selected_ids = set(candidates.FixtureID.dropna())
+        other = nearby.loc[~nearby.FixtureID.isin(selected_ids)]
+        try:
+            for row in candidates.itertuples():
+                archive_pending(row, forecasts[row.Index], current, code, now, backend)
+            for row in other.itertuples():
+                if row.Unmapped:
+                    continue
+                estimate = match_forecasts(history, row.Gospodarz, row.Gość, row.Data, tau)
+                archive_pending(row, estimate, current, code, now, backend)
+        except ForecastDatabaseError as exc:
+            st.caption(str(exc))
+        except (OSError, sqlite3.Error, ValueError):
+            st.caption('Magazyn prognoz jest niedostępny.')
     render_round_review(candidates, forecasts, f'review_{code}_{year}_{selected}')
     snapshot = league_market(code) if upcoming.any() else None
     today = warsaw_time(now).date()
