@@ -1,5 +1,12 @@
 # Historia zmian
 
+## 2026-12-26 — Bezpieczny niezależny zapis ośmiu lig
+
+- Weryfikacja niezależnej listy meczów i godzin, pełnego okresu 72 h oraz pokrycia zakończonych meczów przed połączeniem danych. Niekompletne statystyki blokują zapis; brak odtworzonych prognoz po meczu.
+- Tryb wsadowy ośmiu lig, jawne potwierdzenie pustego okna, walidacja wszystkich rynków i raport o brakach.
+- Opcjonalny harmonogram GitHub Actions z domyślnie wyłączonymi zapisami, wymaga prywatnego, dozwolonego pakietu danych i skonfigurowanego magazynu.
+- Model i interfejs bez zmian. Brak uruchomienia produkcyjnego, dopóki nie zweryfikujemy zasilania danymi.
+
 Wpisy opisują zmiany w kodzie i dokumentacji na podstawie historii Git. Daty odpowiadają datom commitów.
 
 ## 2026-12-21

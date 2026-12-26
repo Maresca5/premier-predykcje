@@ -8,7 +8,7 @@ Celem jest sprawdzalna jakość prognoz meczowych oraz przejrzysty widok na tele
 
 - Przegląd kolejki pozwala porównać szanse jednego progu w przyszłych zaplanowanych meczach.
 
-- Porównanie przed i po meczu korzysta z pierwszej zapisanej prognozy po skonfigurowaniu trwałego magazynu. Otwarcie ligi obejmuje też mecze z najbliższych 72 godzin w innych kolejkach. Następny krok operacyjny: zapewnić dozwolone wejścia i uruchomić [niezależny zapis](ARCHIVE.md), następnie zmierzyć pokrycie kolejek przed kickoffem.
+- Porównanie przed i po meczu korzysta z pierwszej zapisanej prognozy po skonfigurowaniu trwałego magazynu. Otwarcie ligi obejmuje też mecze z najbliższych 72 godzin w innych kolejkach. Niezależny zapis wszystkich 8 lig ma kontrolę kompletności danych i gotowy harmonogram opt-in ([instrukcja](ARCHIVE.md)). Audyt 26 XII: nadal zero nowych rekordów E1/E0. Następny krok: zatwierdzić świeży, dozwolony prywatny pakiet i skonfigurować sekrety Actions; dopiero potem podgląd, zapis i pomiar rzeczywistego pokrycia.
 
 - Karta zaplanowanego meczu pokazuje wskazany dokładny wynik i jego prawdopodobieństwo. Szczegóły obejmują prognozy, statystyki historyczne i H2H.
 - Gole korzystają z adaptacji Dixon–Colesa, z formą i strzałami celnymi, gdy są dostępne. Dla kartek używany jest rozkład Poissona, a dla rożnych także rozkład ujemny dwumianowy przy nadmiernej zmienności. W szczegółach obu statystyk można wybrać próg liczby zdarzeń.

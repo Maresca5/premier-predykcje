@@ -68,18 +68,37 @@ def test_read_does_not_create_store_or_reassign_to_new_kickoff(tmp_path):
     assert observation(path, 'E0/42', '2099-01-01T00:00:00Z') == stored
 
 
-def write_bundle(path):
-    now = pd.Timestamp.now(tz='UTC')
+def write_bundle(path, now=None):
+    now = pd.Timestamp.now(tz='UTC') if now is None else now
     year = now.year if now.month >= 7 else now.year - 1
+    history_counts = {}
     for season in range(year, year - 4, -1):
         csv = sample_games().copy()
         csv['Date'] = pd.date_range(f'{season}-08-01', periods=len(csv)).strftime('%d/%m/%Y')
+        csv['HST'], csv['AST'] = 5, 3
         csv.to_csv(path / f'{season}.csv', index=False)
-    match = fixture(kickoff=(now + pd.Timedelta(hours=24)).isoformat())
-    match['competition'] = {'code': 'PL'}
-    match['season'] = {'startDate': f'{year}-08-01'}
-    doc = dict(source='football-data.org', league='E0', season=year, fetched_at=now.isoformat(), matches=[match])
+        if season < year:
+            history_counts[str(season)] = len(csv)
+        else:
+            current = csv
+    def tagged(match):
+        return {**match, 'competition': {'code': 'PL'}, 'season': {'startDate': f'{year}-08-01'}}
+    finished = []
+    for i, row in enumerate(current.itertuples()):
+        match = fixture('FINISHED', (pd.to_datetime(row.Date, dayfirst=True, utc=True) + pd.Timedelta(hours=15)).isoformat())
+        if row.HomeTeam == 'Beta':
+            match['homeTeam'], match['awayTeam'] = match['awayTeam'], match['homeTeam']
+        match.update(id=1000+i, score={'fullTime': {'home': row.FTHG, 'away': row.FTAG}})
+        finished.append(tagged(match))
+    match = tagged(fixture(kickoff=(now + pd.Timedelta(hours=24)).isoformat()))
+    doc = dict(source='football-data.org', league='E0', season=year, fetched_at=now.isoformat(), matches=[*finished, match])
+    checked = dict(league='E0', season=year, checked_at=now.isoformat(),
+                   reference='Independent synthetic schedule', complete_window=True,
+                   window_end=(now + pd.Timedelta(hours=96)).isoformat(), historical_counts=history_counts,
+                   finished=[{'id': m['id'], 'kickoff': m['utcDate']} for m in finished],
+                   upcoming=[{'id': match['id'], 'kickoff': match['utcDate']}])
     (path / 'fixtures.json').write_text(json.dumps(doc))
+    (path / 'coverage.json').write_text(json.dumps(checked))
     return year, doc
 
 
@@ -106,3 +125,96 @@ def test_headless_preview_write_and_rejection(tmp_path):
     assert run('--write').returncode == 2
     with sqlite3.connect(path) as db:
         assert db.execute('SELECT count(*) FROM match_forecast_v1').fetchone()[0] == 1
+
+
+def test_stale_results_or_missing_detail_block_before_write(tmp_path):
+    from archive_forecasts import capture
+    now = pd.Timestamp('2026-12-26 10:00', tz='UTC')
+    year, _ = write_bundle(tmp_path, now)
+    csv_path = tmp_path / f'{year}.csv'
+    data = pd.read_csv(csv_path)
+    writes = []
+    backend = lambda *a: writes.append(a)
+    for bad in (data.iloc[:-1], data.assign(HST=float('nan')), data.assign(HC=-1), data.assign(FTHG=1.5)):
+        bad.to_csv(csv_path, index=False)
+        with pytest.raises(ValueError):
+            capture(tmp_path, 'E0', year, backend, now=now.tz_localize(None))
+        assert not writes
+
+
+def test_missing_or_moved_fixture_blocks_and_verified_empty_is_explicit(tmp_path):
+    from archive_forecasts import capture
+    now = pd.Timestamp('2026-12-26 10:00', tz='UTC')
+    year, doc = write_bundle(tmp_path, now)
+    path, manifest_path = tmp_path / 'fixtures.json', tmp_path / 'coverage.json'
+    schedule = doc['matches']
+    doc['matches'] = schedule[:-1]
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match='oknie 72'):
+        capture(tmp_path, 'E0', year, now=now.tz_localize(None))
+    doc['matches'] = schedule
+    original = schedule[-1]['utcDate']
+    schedule[-1]['utcDate'] = (now + pd.Timedelta(hours=25)).isoformat()
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match='oknie 72'):
+        capture(tmp_path, 'E0', year, now=now.tz_localize(None))
+    schedule[-1]['utcDate'] = original
+    doc['matches'] = schedule[:-1]
+    path.write_text(json.dumps(doc))
+    manifest = json.loads(manifest_path.read_text())
+    manifest['upcoming'] = []
+    manifest_path.write_text(json.dumps(manifest))
+    assert capture(tmp_path, 'E0', year, now=now.tz_localize(None))['status'] == 'verified_empty'
+    manifest['complete_window'] = False
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='72 godzin'):
+        capture(tmp_path, 'E0', year, now=now.tz_localize(None))
+
+
+def test_invalid_immutable_forecast_not_counted(tmp_path):
+    from archive_forecasts import capture, valid_payload
+    now = pd.Timestamp('2026-12-26 10:00', tz='UTC')
+    year, _ = write_bundle(tmp_path, now)
+    for invalid in [None, [1, 0, 1], ['0.2', .3, .5], [.2, .3, .4]]:
+        bad = dict(Gole=[1, 2], **{'1X2': invalid, 'Rzuty rożne': [4, 5], 'Żółte kartki': [1, 2]})
+        assert not valid_payload(bad)
+        report = capture(tmp_path, 'E0', year, lambda *args: ('saved', 'version', bad), now=now.tz_localize(None))
+        assert report['confirmed'] == 0 and report['status'] == 'incomplete_archive'
+
+
+def test_private_bundle_rejects_unexpected_and_duplicate_names(tmp_path):
+    import io
+    from zipfile import ZipFile
+    from archive_bundle_download import unpack
+    from archive_forecasts import CODES
+    year = 2026
+    files = [f'{code}/{name}' for code in CODES for name in (
+        'fixtures.json', 'coverage.json', *(f'{y}.csv' for y in range(year, year-4, -1)))]
+    for suffix in ('../outside.txt', files[0]):
+        raw = io.BytesIO()
+        with ZipFile(raw, 'w') as archive:
+            for name in [*files, suffix]:
+                archive.writestr(name, 'fixture-only test')
+        with pytest.raises(ValueError):
+            unpack(raw.getvalue(), tmp_path, year)
+        assert not list(tmp_path.iterdir())
+    raw = io.BytesIO()
+    with ZipFile(raw, 'w') as archive:
+        for name in files:
+            archive.writestr(name, 'fixture-only test')
+    unpack(raw.getvalue(), tmp_path, year)
+    assert len(list(tmp_path.glob('*/*'))) == len(files)
+
+
+def test_multileague_cli_reports_unavailable_leagues_without_fake_success(tmp_path):
+    league_dir = tmp_path / 'E0'
+    league_dir.mkdir()
+    year, _ = write_bundle(league_dir)
+    root = Path(__file__).resolve().parents[1]
+    proc = subprocess.run([sys.executable, 'archive_forecasts.py', '--all', '--season', str(year), '--input', str(tmp_path)],
+                          cwd=root, capture_output=True, text=True, timeout=30)
+    rows = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert proc.returncode == 2
+    assert len(rows) == 8
+    assert next(row for row in rows if row['league'] == 'E0')['complete_markets'] == 1
+    assert sum(row['status'] == 'blocked' for row in rows) == 7
